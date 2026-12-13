@@ -94,25 +94,30 @@ repopulates it. Kill counts and quest progress carry across regardless.
 | Attack | Space | X | Sword button |
 | Heavy attack | R or right mouse | RT | Heavy button |
 | Dodge | Shift | B | Roll button |
-| Lock on | T or middle mouse | R3 | Target button |
+| Lock on / recentre | T or middle mouse | R3 | Target button |
 | Camera zoom | Z or mouse wheel | D-pad down | CONFIG tab |
 | Cast spell | C | Y | Spark button |
 | Sprint | F | LB | Fast button |
 | Potion | Q | RB | Flask button |
 | Talk / enter / next | E or Enter | A | Tap the prompt |
 | Party order | V | D-pad up | PARTY tab |
+| Turn camera | Drag with the mouse | Right stick | Drag on empty screen |
 | Menu | Esc or Tab | Start | Top-right button |
 
-Up is north (-Z), like classic Final Fantasy: the camera is angled but
-movement stays world-aligned.
+Movement follows the camera: up runs away from the lens. Pressing lock-on
+with no foe nearby swings the camera back behind the hero.
 
-**Camera.** A fixed-angle follow camera on a critically damped spring,
-leading a little in the direction you run. It has three zoom presets
-(CLOSE / NORMAL / FAR, saved), frames both you and your target when
-locked on, pulls back and tilts down when a boss engages, and tightens
-up indoors. Buildings and trees between it and the hero fade out of the
-way, and anything else solid shows the hero as a see-through silhouette.
-Hits and heavy blows shake it.
+**Camera.** A third-person orbit camera that sits low behind the hero,
+like a 3D platformer, on a critically damped spring that leads a little
+in the direction you run. Turn it freely; left alone it eases round
+behind the way you are running, and locked on it swings round to keep
+your target in view. It has three zoom presets (CLOSE / NORMAL / FAR,
+saved), pulls back when a boss engages, pulls in when a wall is behind
+you, and rises to look down into the dollhouse rooms indoors. A soft
+fill light from the lens side keeps the hero readable at night.
+Buildings and trees between it and the hero fade out of the way, and
+anything else solid shows the hero as a see-through silhouette. Hits and
+heavy blows shake it. The minimap shows which way it faces.
 
 ## Project structure
 

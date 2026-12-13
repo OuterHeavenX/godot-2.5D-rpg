@@ -592,20 +592,7 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("party_command"):
 		PartyMan.cycle_stance_all()
 
-	var input_dir := Vector2.ZERO
-	input_dir.x = Input.get_axis("move_left", "move_right")
-	input_dir.y = Input.get_axis("move_up", "move_down")
-
-	# Add virtual joystick input (touch controls) when present.
-	var joystick := get_tree().get_first_node_in_group("virtual_joystick")
-	if joystick != null:
-		input_dir += joystick.output
-	if input_dir.length() > 1.0:
-		input_dir = input_dir.normalized()
-
-	# Camera is angled, but movement stays world-aligned like classic FF:
-	# Up = north (-Z), Down = south (+Z), Left/Right = X.
-	var direction := Vector3(input_dir.x, 0.0, input_dir.y)
+	var direction := move_input()
 	var busy := _attack_timer > 0.0 or _dodge_timer > 0.0 or _hit_timer > 0.0
 
 	if _dodge_timer > 0.0:
@@ -741,6 +728,28 @@ func spend_gold(amount: int) -> bool:
 	gold -= amount
 	gold_changed.emit(gold)
 	return true
+
+# ---------------------------------------------------------------- input
+
+## The stick (keys, pad or touch joystick) as a direction on the ground,
+## turned to match the camera: up runs away from the lens, left and right
+## run across it. Length 0..1.
+func move_input() -> Vector3:
+	var input_dir := Vector2(
+		Input.get_axis("move_left", "move_right"),
+		Input.get_axis("move_up", "move_down"))
+	var joystick := get_tree().get_first_node_in_group("virtual_joystick")
+	if joystick != null:
+		input_dir += joystick.output
+	if input_dir.length() > 1.0:
+		input_dir = input_dir.normalized()
+	var yaw := 0.0
+	var cam := get_tree().get_first_node_in_group("camera_rig")
+	if cam != null and cam.has_method("get_yaw"):
+		yaw = float(cam.call("get_yaw"))
+	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	return right * input_dir.x - forward * input_dir.y
 
 # ---------------------------------------------------------------- stamina
 
@@ -887,12 +896,9 @@ func _aim_swing(reach: float) -> void:
 			_face_now(lock_target.global_position - global_position)
 			return
 	var want := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
-	var input_dir := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_up", "move_down"))
-	var joystick := get_tree().get_first_node_in_group("virtual_joystick")
-	if joystick != null:
-		input_dir += joystick.output
-	if input_dir.length() > 0.3:
-		want = Vector3(input_dir.x, 0, input_dir.y).normalized()
+	var stick := move_input()
+	if stick.length() > 0.3:
+		want = stick.normalized()
 	var best: Node3D = null
 	var best_d := reach
 	for node in get_tree().get_nodes_in_group("skeletons"):
@@ -1126,14 +1132,9 @@ func try_dodge() -> void:
 	_dodge_started = 0.0
 	_perfect_used = false
 	AudioMan.play("dodge", 1.0, -4.0)
-	var input_dir := Vector2(
-		Input.get_axis("move_left", "move_right"),
-		Input.get_axis("move_up", "move_down"))
-	var joystick := get_tree().get_first_node_in_group("virtual_joystick")
-	if joystick != null:
-		input_dir += joystick.output
-	if input_dir.length() > 0.2:
-		_dodge_dir = Vector3(input_dir.x, 0, input_dir.y).normalized()
+	var stick := move_input()
+	if stick.length() > 0.2:
+		_dodge_dir = stick.normalized()
 	else:
 		_dodge_dir = Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
 	rig.rotation.y = atan2(_dodge_dir.x, _dodge_dir.z)
@@ -1206,7 +1207,10 @@ func toggle_lock() -> void:
 		return
 	set_lock(_best_lock_candidate(LOCK_RANGE, null))
 	if lock_target == null:
-		AudioMan.play("click", 0.8, -6.0)
+		# Nothing to lock on to: swing the camera round behind the hero.
+		var cam := get_tree().get_first_node_in_group("camera_rig")
+		if cam != null and cam.has_method("recenter"):
+			cam.call("recenter")
 
 func _best_lock_candidate(max_range: float, exclude: Node3D) -> Node3D:
 	var facing := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))

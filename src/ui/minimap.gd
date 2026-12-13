@@ -62,6 +62,16 @@ func _draw() -> void:
 	if _near(Regions.TOWN, c):
 		_draw_town(c, s)
 	_draw_actors(c, s, mid, r)
+	# What the camera sees: a faint wedge from the hero.
+	var cam := get_tree().get_first_node_in_group("camera_rig")
+	if cam != null and cam.has_method("get_yaw"):
+		var cy := float(cam.call("get_yaw"))
+		var look := Vector2(-sin(cy), -cos(cy))  # the lens looks away from itself
+		var half := deg_to_rad(32.0)
+		var reach := r * 0.7
+		draw_colored_polygon(PackedVector2Array([mid,
+			mid + look.rotated(-half) * reach, mid + look * reach * 1.04, mid + look.rotated(half) * reach]),
+			Color(1.0, 0.95, 0.75, 0.13))
 	# Player: a small triangle facing the rig's yaw (north up).
 	var yaw := 0.0
 	var rig := _player.get_node_or_null("HeroRig") as Node3D

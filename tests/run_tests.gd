@@ -939,6 +939,16 @@ func _stat_for(key: String) -> String:
 ## Stamina pips, the combo, heavy blows, perfect dodges, lock-on, poise,
 ## elites, weapon drops and the weapon bag's save.
 func _combat_and_loot_tests(player: Node) -> void:
+	# The orbit camera: "up" runs away from the lens, wherever it is.
+	var cam := get_first_node_in_group("camera_rig")
+	cam.call("orbit", Vector2(float(cam.call("get_yaw")) - PI * 0.5, 0.0))
+	Input.action_press("move_up")
+	var run: Vector3 = player.call("move_input")
+	Input.action_release("move_up")
+	_check(run.distance_to(Vector3(-1, 0, 0)) < 0.01, "with the camera east of the hero, up runs west")
+	(player.get("rig") as Node3D).rotation.y = 0.0 # facing south
+	cam.call("recenter")
+	_check(absf(angle_difference(float(cam.call("get_yaw")), PI)) < 0.01, "recentring puts the camera behind the hero")
 	player.set("hp", player.get("max_hp"))
 	player.set("stamina", 3.0)
 	player.set("_attack_timer", 0.0)

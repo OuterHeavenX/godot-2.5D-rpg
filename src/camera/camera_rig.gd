@@ -1,16 +1,19 @@
 extends Node3D
-## Follow camera for the fixed-angle, old-school Final Fantasy field view.
+## Third-person orbit camera, low behind the hero like a 3D platformer.
 ##
-## The angle never swings round (movement is world-aligned: up is always
-## north), but everything else about the view works for the player:
-##
+## - Orbit: drag with the mouse, the right stick, or a finger on empty
+##   screen. Movement is camera-relative (up = away from the lens; see
+##   Player.move_input). Left alone, the camera eases round behind the
+##   way the hero is running.
 ## - Spring follow that is frame-rate independent, with a lead in the
 ##   direction the hero is moving so you see what you are walking into.
 ## - Three zoom presets (Z / D-pad down / mouse wheel), remembered in the
-##   settings file. Far zoom also tilts the camera down a little.
-## - Context framing: indoors it moves in and looks down into the
-##   dollhouse rooms; locked on, it frames hero and target together; near
-##   a guardian that has noticed you it pulls back to show the arena.
+##   settings file.
+## - Context framing: indoors it rises and looks down into the dollhouse
+##   rooms from their open side; locked on, it swings round behind the
+##   hero to keep the target in view; near a guardian that has noticed
+##   you it pulls back to show the arena.
+## - A wall behind the hero pulls the camera in rather than hiding it.
 ## - Trauma-based screen shake (`shake()`), used by heavy hits and bosses.
 ## - Occlusion: buildings, walls and other tagged structures that come
 ##   between the lens and the hero fade out, and when anything still hides
@@ -21,12 +24,24 @@ extends Node3D
 ## Kept for older callers: the base offset the rest is derived from.
 @export var camera_offset: Vector3 = Vector3(0, 4.663, 10)
 
-## Zoom presets: distance multiplier and pitch in degrees.
+## Zoom presets: distance multiplier (of the 11m base) and pitch in degrees.
 const ZOOMS := [
-	{"name": "CLOSE", "dist": 0.74, "pitch": 22.0},
-	{"name": "NORMAL", "dist": 1.0, "pitch": 25.0},
-	{"name": "FAR", "dist": 1.38, "pitch": 33.0},
+	{"name": "CLOSE", "dist": 0.52, "pitch": 10.0},
+	{"name": "NORMAL", "dist": 0.7, "pitch": 14.0},
+	{"name": "FAR", "dist": 0.98, "pitch": 21.0},
 ]
+const LOOK_HEIGHT := 1.35      # aim at the chest, not the feet
+const FOV := 58.0
+const FAR_CLIP := 150.0
+const PITCH_MIN := -6.0        # player tilt range, around the preset
+const PITCH_MAX := 38.0
+const MOUSE_SENS := 0.0055     # radians per pixel
+const TOUCH_SENS := 0.0075
+const STICK_SPEED := 2.6       # radians per second at full tilt
+const AUTO_DELAY := 1.1        # seconds after manual orbiting before auto-follow
+const AUTO_RATE := 1.1         # how quickly it eases behind a running hero
+const LOCK_YAW_RATE := 4.0
+const MIN_ARM := 1.6           # closest a wall can pull the camera in
 const INTERIOR_DIST := 0.82
 const INTERIOR_PITCH := 42.0
 const LEAD_TIME := 0.32        # seconds of travel to lead by
@@ -57,7 +72,14 @@ var _base_dist := 11.0
 var _focus := Vector3.ZERO
 var _lead := Vector3.ZERO
 var _dist_mult := 1.0
-var _pitch := 25.0
+var _pitch := 14.0
+var _yaw := 0.0            # 0 = south of the hero, looking north
+var _pitch_user := 0.0     # the player's tilt on top of the preset
+var _manual_t := 99.0      # seconds since the player last orbited
+var _drag_touch := -1      # finger orbiting the camera, if any
+var _drag_mouse := false
+var _fill: OmniLight3D
+var _arm := 1.0            # 0..1 of the full distance (walls pull it in)
 var _trauma := 0.0
 var _shake_t := 0.0
 var _occl_timer := 0.0
@@ -85,23 +107,75 @@ func _ready() -> void:
 	sh.code = XRAY_SHADER
 	_xray_mat.shader = sh
 	_xray_mat.render_priority = 10
+	if _cam != null:
+		_cam.fov = FOV
+		_cam.far = FAR_CLIP
+	# A soft fill light from the lens side: seen from behind, the dark-clad
+	# hero was a silhouette against the night.
+	_fill = OmniLight3D.new()
+	_fill.light_color = Color(0.85, 0.88, 1.0)
+	_fill.light_energy = 0.7
+	_fill.omni_range = 6.0
+	_fill.omni_attenuation = 1.6
+	_fill.shadow_enabled = false
+	_fill.top_level = true
+	add_child(_fill)
 	if target != null:
 		_focus = target.global_position
+		recenter.call_deferred()
 		_apply_transform()
 
 # ------------------------------------------------------------------ input
 
 func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
+		_drag_touch = -1
+		_drag_mouse = false
 		return
 	if event.is_action_pressed("camera_zoom"):
 		cycle_zoom()
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			set_zoom(zoom_index - 1)
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			set_zoom(zoom_index + 1)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			_drag_mouse = mb.pressed
+	elif event is InputEventMouseMotion and _drag_mouse:
+		orbit((event as InputEventMouseMotion).relative * MOUSE_SENS)
+	# Touch: a finger that lands on empty screen (the joystick and the
+	# buttons take theirs first) turns the camera.
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed and _drag_touch == -1:
+			_drag_touch = st.index
+		elif not st.pressed and st.index == _drag_touch:
+			_drag_touch = -1
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if sd.index == _drag_touch:
+			orbit(sd.relative * TOUCH_SENS)
+
+## Turn the camera: x swings it round the hero, y tilts it (radians).
+func orbit(amount: Vector2) -> void:
+	_yaw = wrapf(_yaw - amount.x, -PI, PI)
+	_pitch_user = clampf(_pitch_user + rad_to_deg(amount.y), PITCH_MIN - 10.0, PITCH_MAX - 10.0)
+	_manual_t = 0.0
+
+## The camera's heading: 0 looks north, PI/2 looks west... Movement turns
+## input through this (Player.move_input).
+func get_yaw() -> float:
+	return _yaw
+
+## Swing round behind the hero, wherever they face.
+func recenter() -> void:
+	var r: Variant = target.get("rig") if target != null else null
+	if r is Node3D:
+		var f := (r as Node3D).rotation.y
+		_yaw = wrapf(f + PI, -PI, PI) # behind: opposite the way they face
+		_pitch_user = 0.0
+		_manual_t = AUTO_DELAY
 
 func cycle_zoom() -> void:
 	set_zoom((zoom_index + 1) % ZOOMS.size())
@@ -154,10 +228,16 @@ func _process(delta: float) -> void:
 	_lead = _lead.lerp(lead_goal, 1.0 - exp(-2.2 * delta))
 	desired_focus += _lead
 
+	_manual_t += delta
+	_stick_orbit(delta)
 	if indoors:
 		want_dist = INTERIOR_DIST
 		want_pitch = INTERIOR_PITCH
+		# The dollhouse rooms are open to the south: look in from there.
+		_yaw = lerp_angle(_yaw, 0.0, 1.0 - exp(-4.0 * delta))
 	else:
+		want_pitch = clampf(want_pitch + _pitch_user, PITCH_MIN, PITCH_MAX)
+		_auto_yaw(delta)
 		# Locked on: frame hero and target together.
 		var lock := _lock_target()
 		if lock != null:
@@ -170,8 +250,8 @@ func _process(delta: float) -> void:
 		if boss != null:
 			var bp := boss.global_position
 			desired_focus = desired_focus.lerp(Vector3(bp.x, desired_focus.y, bp.z), BOSS_BLEND)
-			want_dist = maxf(want_dist, 1.0) + 0.28
-			want_pitch += 5.0
+			want_dist = maxf(want_dist, 0.7) + 0.25
+			want_pitch += 4.0
 
 	if _snapped:
 		_snapped = false
@@ -193,9 +273,80 @@ func _process(delta: float) -> void:
 func _apply_transform() -> void:
 	var p := deg_to_rad(_pitch)
 	var dist := _base_dist * _dist_mult
-	global_position = _focus + Vector3(0.0, sin(p) * dist, cos(p) * dist)
+	var look := _look_point()
+	var back := Vector3(sin(_yaw) * cos(p), sin(p), cos(_yaw) * cos(p))
+	_update_arm(look, back * dist)
+	global_position = look + back * dist * _arm
+	global_rotation = Vector3(0.0, _yaw, 0.0)
+	if _fill != null:
+		_fill.global_position = look + Vector3(back.x, 0.35, back.z).normalized() * 2.6
 	if _cam != null:
 		_cam.rotation = Vector3(-p, 0.0, _cam.rotation.z)
+
+## Indoors the view keeps looking down at the floor; outside, at the chest.
+func _look_point() -> Vector3:
+	return _focus + Vector3(0.0, 0.25 if _is_indoors() else LOOK_HEIGHT, 0.0)
+
+## Walls and cliffs behind the hero pull the camera in. Village buildings
+## fade instead (see _update_occlusion), so they do not count.
+func _update_arm(look: Vector3, offset: Vector3) -> void:
+	if not is_inside_tree() or _is_indoors():
+		_arm = 1.0
+		return
+	var want := 1.0
+	var q := PhysicsRayQueryParameters3D.create(look, look + offset * 1.04)
+	q.collide_with_areas = false
+	if target is CollisionObject3D:
+		q.exclude = [(target as CollisionObject3D).get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty() and hit.get("collider") is StaticBody3D:
+		var at: Vector3 = hit["position"]
+		var faded := false
+		for n in get_tree().get_nodes_in_group("cam_occluder"):
+			if n is Node3D and _occluder_aabb(n).grow(0.4).has_point(at):
+				faded = true
+				break
+		if not faded:
+			var full := offset.length()
+			want = clampf((look.distance_to(at) - 0.35) / full, MIN_ARM / full, 1.0)
+	# In at once (never show the wall), out again gently.
+	if want < _arm:
+		_arm = want
+	else:
+		_arm = lerpf(_arm, want, 0.08)
+
+func _stick_orbit(delta: float) -> void:
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if stick.length() < 0.2:
+		return
+	orbit(stick * STICK_SPEED * delta)
+
+## Ease round behind a running hero, or behind them facing the lock-on
+## target. The player's own orbiting wins for a moment.
+func _auto_yaw(delta: float) -> void:
+	var lock := _lock_target()
+	if lock != null:
+		var to := lock.global_position - target.global_position
+		to.y = 0.0
+		if to.length() > 0.5:
+			var want := atan2(-to.x, -to.z)
+			_yaw = lerp_angle(_yaw, want, 1.0 - exp(-LOCK_YAW_RATE * delta))
+		return
+	if _manual_t < AUTO_DELAY:
+		return
+	var body := target as CharacterBody3D
+	if body == null:
+		return
+	var v := Vector2(body.velocity.x, body.velocity.z)
+	if v.length() < 1.5:
+		return
+	var want := atan2(-v.x, -v.y)
+	var diff := absf(angle_difference(_yaw, want))
+	# Running at the lens: let them, don't spin round.
+	if diff > deg_to_rad(130.0):
+		return
+	var k := AUTO_RATE * clampf(v.length() / 5.0, 0.3, 1.0) * sin(minf(diff, PI * 0.5))
+	_yaw = lerp_angle(_yaw, want, 1.0 - exp(-k * delta))
 
 func _update_shake(delta: float) -> void:
 	if _cam == null:
@@ -313,6 +464,9 @@ func _update_canopy(eye: Vector3, chest: Vector3, head: Vector3) -> void:
 			continue
 		var mm := mmi.multimesh
 		var local_box := mm.mesh.get_aabb()
+		var back := Vector2(eye.x - hero.x, eye.z - hero.z)
+		var reach := back.length() + 2.0
+		back = back.normalized()
 		var to_world := mmi.global_transform
 		# Where every copy stands, read once: the batches never move.
 		var origins: PackedVector3Array = _canopy_origins.get(mmi, PackedVector3Array())
@@ -322,8 +476,9 @@ func _update_canopy(eye: Vector3, chest: Vector3, head: Vector3) -> void:
 			_canopy_origins[mmi] = origins
 		for i in origins.size():
 			# Cheap first cut: only copies near the hero, on the lens's side.
-			var o := origins[i]
-			if o.z < hero.z - 2.0 or o.z > eye.z + 2.0 or absf(o.x - hero.x) > 6.0:
+			var o := origins[i] - hero
+			var along := o.x * back.x + o.z * back.y
+			if along < -2.0 or along > reach or absf(o.x * back.y - o.z * back.x) > 6.0:
 				continue
 			var key := "%d:%d" % [mmi.get_instance_id(), i]
 			var xf: Transform3D = _canopy[key][2] if _canopy.has(key) else mm.get_instance_transform(i)
