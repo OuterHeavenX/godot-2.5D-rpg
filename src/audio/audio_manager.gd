@@ -22,6 +22,9 @@ const MUSIC_DB := {"village": -16.0, "north": -14.0, "ash": -15.0,
 	"mire": -15.0, "vault": -14.0, "boss": -13.0}
 const CROSSFADE := 2.5
 const BOSS_RANGE := 30.0
+## The boss theme, once playing, holds until the hero is this far off, so
+## circling the edge of an arena does not flip the music back and forth.
+const BOSS_LEAVE_RANGE := 38.0
 const SFX_NAMES := ["swing", "hit", "bone_hit", "bone_die", "dodge", "levelup", "click",
 	"potion", "potion_drink", "cast", "heal", "step", "growl", "squish", "wisp", "laugh"]
 
@@ -84,11 +87,17 @@ func _process(delta: float) -> void:
 		if boss == null or bool(boss.get("dead")):
 			continue
 		var d := Vector2(boss.global_position.x - pp.x, boss.global_position.z - pp.z).length()
-		if d < BOSS_RANGE:
+		if d < (BOSS_LEAVE_RANGE if _region == "boss" else BOSS_RANGE):
 			want = "boss"
 			break
 	if want != "boss":
-		want = String(Regions.MUSIC.get(Regions.at(pp.x, pp.z), "village"))
+		# Indoors, play the music of the place the door opened from: a
+		# Grimholt inn is still in the frozen north, not the village.
+		var at := pp
+		var doors := tree.get_first_node_in_group("doors")
+		if doors != null and doors.has_method("is_in_interior") and doors.is_in_interior():
+			at = doors.get_return_pos()
+		want = String(Regions.MUSIC.get(Regions.at(at.x, at.z), "village"))
 	set_region(want)
 
 ## Switch the music region with a crossfade (instant when `now` is true).

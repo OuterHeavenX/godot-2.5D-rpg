@@ -20,7 +20,9 @@ var _t := 0.0
 ## quitting to the title in a fogged region and starting again used to
 ## read the fogged value back as "clear" and pile the region's fog on top
 ## of it, thicker every time until the village was fogged in.
-const BASE_FOG_DENSITY := 0.015
+## Thick enough that the far clip (150 m) is lost in it: the world fades
+## into the night instead of ending at a line.
+const BASE_FOG_DENSITY := 0.02
 const BASE_FOG_COLOR := Color(0.1, 0.13, 0.2)
 
 var _base_fog_density := BASE_FOG_DENSITY

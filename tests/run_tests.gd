@@ -556,6 +556,19 @@ func _run() -> void:
 		mgr.set("kills", int(tallies.get(String(mgr.get("region")), 0)))
 	_sg.delete_save(2)
 	_check(not _sg.has_save(2), "erase removes the slot")
+	# A save is written beside the old one and swapped in; the old one is
+	# kept as a backup that a broken slot falls back to.
+	_sg.save_progress(player, 3, 2)
+	_sg.save_progress(player, 4, 2)
+	_check(FileAccess.file_exists(_sg.slot_path(2) + ".bak"), "saving keeps the previous save as a backup")
+	var broken := FileAccess.open(_sg.slot_path(2), FileAccess.WRITE)
+	broken.store_string("[progress]\nlev")
+	broken.close()
+	_check(_sg.has_save(2) and int(_sg.load_progress(2).get("level", 0)) >= 1,
+		"a half-written slot falls back to its backup")
+	_sg.delete_save(2)
+	_check(not _sg.has_save(2) and not FileAccess.file_exists(_sg.slot_path(2) + ".bak"),
+		"erasing a slot takes its backup too")
 	_sg.current_slot = 1
 
 	print("== menus")
@@ -739,6 +752,14 @@ func _run() -> void:
 	player.global_position = Vector3(0, 0.1, 5)
 	await _seconds(0.5)
 	_check(_am.current_region() == "village", "village music at home")
+	var backdrop: GDScript = load("res://src/world/backdrop.gd")
+	var spots: Array = backdrop.call("forest_spots")
+	var in_play := 0
+	for spot in spots:
+		var p: Vector3 = spot[0]
+		if bool(backdrop.call("_inside_play", Vector2(p.x, p.z), 0.0)):
+			in_play += 1
+	_check(spots.size() > 500 and in_play == 0, "a forest stands outside the walls, none of it on playable ground")
 
 	print("== the highlands")
 	_check(AshenHighlands.is_in_camp(-210.0, 0.0), "Ashfall Watch sits on the west road")

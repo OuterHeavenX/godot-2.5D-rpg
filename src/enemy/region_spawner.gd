@@ -17,6 +17,11 @@ const RESPAWN_DELAY := 8.0
 ## that standing in the village square does not wake all four spokes:
 ## the regions start barely thirty metres from the hub.
 const WAKE_MARGIN := 14.0
+## A region only goes back to sleep once the hero is this far off. The
+## gap stops a hero pacing along the wake line from clearing the region
+## and filling it again with fresh foes every few steps. Still under the
+## ~28 m from the village square to the spokes.
+const SLEEP_MARGIN := 26.0
 
 ## Which region this spawner belongs to (see Regions).
 var region := ""

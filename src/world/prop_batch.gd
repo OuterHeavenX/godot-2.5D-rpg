@@ -21,6 +21,8 @@ const CANOPY_KEYS := ["pine_cone", "oak_blob", "snow_cap", "bough", "willow", "t
 
 ## Side of one chunk of ground, in metres.
 const CHUNK := 48.0
+## How far from the camera small props are still drawn.
+const SMALL_PROP_RANGE := 80.0
 
 var _batches := {} # key -> {"mesh": Mesh, "xforms": Array}
 
@@ -48,16 +50,30 @@ func build(parent: Node3D) -> void:
 		var xforms: Array = entry["xforms"]
 		if xforms.is_empty():
 			continue
+		# Each batch sits at the middle of its copies, so its visibility
+		# range is measured from where they actually are.
+		var center := Vector3.ZERO
+		for xf: Transform3D in xforms:
+			center += xf.origin
+		center /= float(xforms.size())
+		center.y = 0.0
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = entry["mesh"] as Mesh
 		mm.instance_count = xforms.size()
 		for i in range(xforms.size()):
-			mm.set_instance_transform(i, xforms[i])
+			mm.set_instance_transform(i, (xforms[i] as Transform3D).translated(-center))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Batch_%s" % String(key)
 		mmi.multimesh = mm
+		mmi.position = center
 		parent.add_child(mmi)
 		if String(key).get_slice("@", 0) in CANOPY_KEYS:
 			mmi.add_to_group("cam_canopy")
+		else:
+			# Rocks, stumps and grave markers: gone into the fog well
+			# before this, and not worth a draw call further out. Trees
+			# stay, so the skyline never thins.
+			mmi.visibility_range_end = SMALL_PROP_RANGE
+			mmi.visibility_range_end_margin = 10.0
 	_batches.clear()

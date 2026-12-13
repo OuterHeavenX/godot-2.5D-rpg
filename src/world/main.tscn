@@ -1,4 +1,4 @@
-[gd_scene load_steps=38 format=3 uid="uid://bmain25drpg01"]
+[gd_scene load_steps=39 format=3 uid="uid://bmain25drpg01"]
 
 [ext_resource type="Script" path="res://src/camera/camera_rig.gd" id="1_camerarig"]
 [ext_resource type="PackedScene" path="res://src/player/player.tscn" id="2_player"]
@@ -28,6 +28,7 @@
 [ext_resource type="Script" path="res://src/fx/vignette.gd" id="20_vignette"]
 [ext_resource type="Script" path="res://src/save/autosave.gd" id="22_autosave"]
 [ext_resource type="Script" path="res://src/world/weather.gd" id="26_weather"]
+[ext_resource type="Script" path="res://src/world/backdrop.gd" id="37_backdrop"]
 [ext_resource type="Script" path="res://src/world/region_gates.gd" id="27_gates"]
 [ext_resource type="Script" path="res://src/world/region_runtime.gd" id="28_regions"]
 [ext_resource type="Script" path="res://src/world/ashen_highlands.gd" id="29_ashen"]
@@ -51,8 +52,8 @@ fog_enabled = true
 fog_light_color = Color(0.1, 0.13, 0.2, 1)
 fog_light_energy = 0.6
 fog_sun_scatter = 0.1
-fog_density = 0.015
-fog_sky_affect = 0.3
+fog_density = 0.02
+fog_sky_affect = 1.0
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
 size = Vector2(60, 340)
@@ -199,6 +200,9 @@ script = ExtResource("28_regions")
 
 [node name="Weather" type="Node3D" parent="."]
 script = ExtResource("26_weather")
+
+[node name="Backdrop" type="Node3D" parent="."]
+script = ExtResource("37_backdrop")
 
 [node name="Vignette" type="CanvasLayer" parent="."]
 script = ExtResource("20_vignette")

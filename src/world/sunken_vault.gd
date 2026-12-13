@@ -22,6 +22,8 @@ const THRONE_HALF := 22.0
 const HALL_HALF := 12.0
 ## Wall height. The rooms are open at the top for the camera.
 const CEILING_Y := 7.0
+## The visual lid sits on the 6 m wall tops.
+const LID_Y := 6.0
 const ENTRY := Vector3(0, 0.1, 187)
 const THRONE_CENTER := Vector3(0, 0, 358)
 
@@ -100,10 +102,7 @@ func _make_materials() -> void:
 	_fire_mat.emission_energy_multiplier = 2.6
 	_fire_mat.roughness = 0.5
 
-## One rectangular room: a floor and the walls around it. There is no
-## ceiling — the camera looks down from above the wall tops, the same way
-## it looks into the village's houses, so a lid would simply hide the
-## room. The dark and the braziers carry the feeling of being underground.
+## One rectangular room: a floor, a one-sided lid, and the walls around it.
 func _room(body: StaticBody3D, x0: float, z0: float, x1: float, z1: float) -> void:
 	var w := x1 - x0
 	var d := z1 - z0
@@ -122,6 +121,19 @@ func _room(body: StaticBody3D, x0: float, z0: float, x1: float, z1: float) -> vo
 	fcs.shape = fbox
 	fcs.position = Vector3(cx, -0.25, cz)
 	body.add_child(fcs)
+	# A lid at the wall tops, facing down only: the low camera looking up
+	# sees stone instead of open night, and from above (the far zoom) it
+	# is culled away and the room stays open to view. No shadow, so the
+	# lighting inside is what it always was.
+	var lid := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(w + 3.0, d + 3.0)
+	pm.flip_faces = true
+	lid.mesh = pm
+	lid.material_override = _dark_stone_mat
+	lid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lid.position = Vector3(cx, LID_Y, cz)
+	add_child(lid)
 ## A wall slab with collision.
 func _wall(body: StaticBody3D, center: Vector3, size: Vector3) -> void:
 	var mi := MeshInstance3D.new()

@@ -43,7 +43,19 @@ static func migrate_legacy() -> void:
 ## and the first autosave wrote it over whatever was left.
 static func has_save(slot := current_slot) -> bool:
 	migrate_legacy()
+	return _readable_path(slot) != ""
+
+## The file a slot should be read from: the slot itself when it is whole,
+## else the copy kept from the save before it, else "" (no save).
+static func _readable_path(slot: int) -> String:
 	var path := slot_path(slot)
+	if _is_whole(path):
+		return path
+	if _is_whole(path + ".bak"):
+		return path + ".bak"
+	return ""
+
+static func _is_whole(path: String) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
 	var cfg := ConfigFile.new()
@@ -66,8 +78,9 @@ static func any_save() -> bool:
 ## Erase a slot's progress.
 static func delete_save(slot := current_slot) -> void:
 	var path := slot_path(slot)
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
+	for p in [path, path + ".bak", path + ".tmp"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
 
 ## Write progress to a slot.
 static func save_progress(player: Node, kills: int, slot := current_slot) -> void:
@@ -114,7 +127,26 @@ static func save_progress(player: Node, kills: int, slot := current_slot) -> voi
 	cfg.set_value("progress", "save_version", SAVE_VERSION)
 	cfg.set_value("progress", "saved_at", Time.get_datetime_string_from_system())
 	cfg.set_value("progress", "region", _region_name(pos))
-	cfg.save(slot_path(slot))
+	_write_safely(cfg, slot_path(slot))
+
+## Write to a side file first and only then swap it in, keeping the last
+## good save as .bak: a tab closed mid-write leaves the old save whole
+## instead of a half-written slot.
+static func _write_safely(cfg: ConfigFile, path: String) -> void:
+	var tmp := path + ".tmp"
+	if cfg.save(tmp) != OK or not _is_whole(tmp):
+		push_warning("Save failed; the previous save is kept.")
+		return
+	if _is_whole(path):
+		if FileAccess.file_exists(path + ".bak"):
+			DirAccess.remove_absolute(path + ".bak")
+		DirAccess.rename_absolute(path, path + ".bak")
+	elif FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	if DirAccess.rename_absolute(tmp, path) != OK:
+		# Renaming is not to be relied on everywhere: copy instead.
+		cfg.save(path)
+		DirAccess.remove_absolute(tmp)
 
 ## The place name shown on a save slot's summary line.
 static func _region_name(pos: Vector3) -> String:
@@ -149,7 +181,7 @@ static func _region_name(pos: Vector3) -> String:
 
 static func last_saved(slot := current_slot) -> String:
 	var cfg := ConfigFile.new()
-	if cfg.load(slot_path(slot)) != OK:
+	if cfg.load(_readable_path(slot)) != OK:
 		return ""
 	return str(cfg.get_value("progress", "saved_at", ""))
 
@@ -158,7 +190,7 @@ static func slot_summary(slot: int) -> String:
 	if not has_save(slot):
 		return "empty"
 	var cfg := ConfigFile.new()
-	if cfg.load(slot_path(slot)) != OK:
+	if cfg.load(_readable_path(slot)) != OK:
 		return "empty"
 	var t := int(cfg.get_value("progress", "play_time", 0.0))
 	var clock := "%d:%02d" % [t / 3600, (t % 3600) / 60] if t >= 3600 else "%d:%02d" % [t / 60, t % 60]
@@ -176,7 +208,8 @@ static func save_settings() -> void:
 static func load_progress(slot := current_slot) -> Dictionary:
 	var d := {}
 	var cfg := ConfigFile.new()
-	if cfg.load(slot_path(slot)) != OK or not cfg.has_section("progress"):
+	var path := _readable_path(slot)
+	if path == "" or cfg.load(path) != OK or not cfg.has_section("progress"):
 		return d
 	for key in ["level", "xp", "max_hp", "max_mp", "selected_spell", "bonus_spells", "attack", "kills", "deaths", "potions", "gold", "cape_level", "hood_level", "weapon_level", "play_time"]:
 		d[key] = cfg.get_value("progress", key, null)
@@ -198,21 +231,22 @@ static func load_progress(slot := current_slot) -> Dictionary:
 	d["weapons"] = cfg.get_value("progress", "weapons", null)
 	d["equipped_uid"] = int(cfg.get_value("progress", "equipped_uid", 0))
 	var version := int(cfg.get_value("progress", "save_version", 1))
+	# Version 1 stored attack with the worn accessory multiplied in, on
+	# top of everything else (the weapon ladder included). Take it back
+	# out first, or the charm's bonus is counted a second time every time
+	# the stat is read.
+	if version < 2:
+		var worn := String(d["accessory"])
+		if worn != "" and d["attack"] != null:
+			var info := ItemDB.get_item(worn)
+			var bare := float(d["attack"]) / float(info.get("atk_mult", 1.0))
+			d["attack"] = bare - float(info.get("atk", 0.0))
 	# Before version 3 the blacksmith's 60-tier weapon ladder was baked
 	# into attack. Take it back out; the weapon itself comes back as a
 	# real weapon of about the same strength (see apply_progress).
 	if version < 3 and d["attack"] != null and d["weapon_level"] != null:
 		d["attack"] = float(d["attack"]) - Equipment.weapon_attack_bonus(int(d["weapon_level"]))
 		d["legacy_weapon"] = int(d["weapon_level"])
-	# Version 1 stored attack with the worn accessory multiplied in. Take
-	# it back out, or the charm's bonus is counted a second time every
-	# time the stat is read.
-	if int(cfg.get_value("progress", "save_version", 1)) < 2:
-		var worn := String(d["accessory"])
-		if worn != "" and d["attack"] != null:
-			var info := ItemDB.get_item(worn)
-			var bare := float(d["attack"]) / float(info.get("atk_mult", 1.0))
-			d["attack"] = bare - float(info.get("atk", 0.0))
 	return d
 
 ## Apply a loaded progress dict to the live player + skeleton manager.
@@ -278,6 +312,15 @@ static func apply_progress(d: Dictionary, player: Node, mgr: Node) -> void:
 	if absf(pos.x) > 320.0 or pos.z < -320.0 or pos.z > 390.0:
 		pos = Vector3(0, 0.1, 0)
 	player.global_position = pos
+	# Quests and the party first: what a region builds when it wakes (who
+	# stands where, which doors are open) and who follows the hero both
+	# depend on them.
+	var quests: Dictionary = d.get("quests", {})
+	if not quests.is_empty():
+		QuestMan.load_save_data(quests)
+	var party: Dictionary = d.get("party", {})
+	if not party.is_empty():
+		PartyMan.load_save_data(party)
 	PartyMan.teleport_with(pos + Vector3(1.2, 0.0, 0.0))
 	# The camera was still framing wherever the hero stood before the load.
 	if player.has_method("_snap_camera"):
@@ -299,12 +342,6 @@ static func apply_progress(d: Dictionary, player: Node, mgr: Node) -> void:
 			spawner.emit_signal("kills_changed", count)
 	if mgr != null and mgr.has_method("rescale_all"):
 		mgr.rescale_all(int(player.get("level")))
-	var quests: Dictionary = d.get("quests", {})
-	if not quests.is_empty():
-		QuestMan.load_save_data(quests)
-	var party: Dictionary = d.get("party", {})
-	if not party.is_empty():
-		PartyMan.load_save_data(party)
 	# Fields were written directly; tell the HUD and menus about them.
 	if player.has_method("emit_all_stats"):
 		player.emit_all_stats()

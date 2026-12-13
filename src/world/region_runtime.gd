@@ -9,8 +9,11 @@ extends Node
 
 const POLL := 0.25
 ## Scenery wakes this far outside its own region, so nothing pops in
-## while the hero is close enough to see it.
-const SCENERY_MARGIN := 70.0
+## while the hero is close enough to see it: past this the fog has all
+## but swallowed it. It sleeps again a little further out, so walking the
+## line does not flick it on and off.
+const SCENERY_MARGIN := 105.0
+const SCENERY_SLEEP_MARGIN := 120.0
 
 var current := ""
 
@@ -63,7 +66,8 @@ func _sync(silent: bool) -> void:
 		var sp := node as RegionSpawner
 		if sp == null:
 			continue
-		if sp.can_wake() and Regions.near(sp.region, pos, RegionSpawner.WAKE_MARGIN):
+		var margin := RegionSpawner.SLEEP_MARGIN if sp.awake else RegionSpawner.WAKE_MARGIN
+		if sp.can_wake() and Regions.near(sp.region, pos, margin):
 			sp.wake()
 		else:
 			sp.sleep()
@@ -72,7 +76,8 @@ func _sync(silent: bool) -> void:
 		if vis == null:
 			continue
 		var home := String(vis.get_meta("region", Regions.TOWN))
-		var awake := Regions.near(home, pos, SCENERY_MARGIN)
+		var awake := Regions.near(home, pos,
+			SCENERY_SLEEP_MARGIN if vis.visible else SCENERY_MARGIN)
 		if vis.visible == awake:
 			continue
 		# A sleeping region is neither drawn nor ticked, and its bodies
