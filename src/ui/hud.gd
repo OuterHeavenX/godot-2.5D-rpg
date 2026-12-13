@@ -47,10 +47,25 @@ var _intro_t := 0.0
 var _loot: Label
 var _loot_alpha := 0.0
 
+## The UI is laid out for a 1280x720 landscape screen. Held upright, a
+## phone squeezed all of that into its narrow width and every word came
+## out tiny: in portrait lay out for a 720-wide screen instead.
+const LANDSCAPE_BASE := Vector2i(1280, 720)
+const PORTRAIT_BASE := Vector2i(720, 1280)
+
+func _fit_orientation() -> void:
+	var root := get_tree().root
+	var s := root.size
+	var want := PORTRAIT_BASE if s.y > s.x else LANDSCAPE_BASE
+	if root.content_scale_size != want:
+		root.content_scale_size = want
+
 func _ready() -> void:
 	add_to_group("hud")
 	layer = 5
 	_build()
+	get_tree().root.size_changed.connect(_fit_orientation)
+	_fit_orientation()
 	# Hook up to the player and skeleton manager once they're ready.
 	await get_tree().process_frame
 	var player := get_tree().get_first_node_in_group("player")
@@ -276,11 +291,15 @@ func _build() -> void:
 	_toast.anchor_right = 1.0
 	_toast.anchor_top = 0.0
 	_toast.anchor_bottom = 0.0
-	_toast.offset_left = -360
+	_toast.offset_left = -560
 	_toast.offset_right = -76
 	_toast.offset_top = 80
 	_toast.offset_bottom = 104
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# One line, always: a long message is trimmed rather than spilling
+	# down over the minimap.
+	_toast.clip_text = true
+	_toast.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_toast)
 	# Minimap (top-right, under the counters).

@@ -558,6 +558,54 @@ func _run() -> void:
 	_check(not _sg.has_save(2), "erase removes the slot")
 	_sg.current_slot = 1
 
+	print("== menus")
+	# The title screen is still up under the tests; step it aside.
+	var title_root: Control = get_first_node_in_group("main_menu").get("_menu_root")
+	var title_was := title_root.visible
+	title_root.visible = false
+	var story_root: Control = (get_first_node_in_group("main_menu").get("_intro") as Node).get("_root")
+	var story_was := story_root.visible
+	story_root.visible = false
+	var cmenu := get_first_node_in_group("char_menu")
+	var talk := get_first_node_in_group("dialogue_ui")
+	var shop_ui := get_first_node_in_group("shop_ui")
+	talk.call("show_dialogue", "Tester", ["Hello there."], "", "")
+	cmenu.call("toggle")
+	_check(not bool(cmenu.call("is_menu_open")), "the menu does not open over a conversation")
+	var esc := InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	talk.call("_unhandled_input", esc)
+	_check(not bool(talk.call("is_dialogue_open")), "Esc / B walks away from a conversation")
+	shop_ui.call("_on_talk_pressed")
+	await _frames(2)
+	var focus_owner := root.gui_get_focus_owner()
+	_check(focus_owner != null and focus_owner is Button, "opening the shop gives a button focus")
+	shop_ui.call("_unhandled_input", esc)
+	_check(not bool(shop_ui.call("is_shop_open")), "Esc / B closes the shop")
+	shop_ui.call("hide_talk_prompt")
+	cmenu.call("toggle")
+	await _frames(2)
+	_check(bool(cmenu.call("is_menu_open")) and root.gui_get_focus_owner() is Button,
+		"the menu opens with a tab focused")
+	var rb := InputEventJoypadButton.new()
+	rb.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	rb.pressed = true
+	cmenu.call("_unhandled_input", rb)
+	_check(int(cmenu.get("_tab_index")) == 1, "RB flips to the next tab")
+	cmenu.call("toggle")
+	await _frames(1)
+	_check(not paused, "closing the menu unpauses")
+	var stick := get_first_node_in_group("virtual_joystick")
+	if stick != null:
+		stick.set("_touch_index", 3)
+		stick.set("output", Vector2(1, 0))
+		stick.call("_notification", Node.NOTIFICATION_PAUSED)
+		_check(stick.get("output") == Vector2.ZERO and int(stick.get("_touch_index")) == -1,
+			"pausing lets go of the joystick")
+	title_root.visible = title_was
+	story_root.visible = story_was
+
 	print("== weather")
 	var weather := current_scene.get_node("Weather")
 	player.global_position = Vector3(0, 0.1, 5)

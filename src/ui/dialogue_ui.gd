@@ -127,7 +127,7 @@ func _build() -> void:
 	_next_btn.text = "NEXT"
 	_next_btn.custom_minimum_size = Vector2(140, 44)
 	_next_btn.add_theme_font_size_override("font_size", 24)
-	_next_btn.focus_mode = Control.FOCUS_NONE
+	_next_btn.focus_mode = Control.FOCUS_ALL
 	_next_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_next_btn.offset_left = -180
 	_next_btn.offset_top = -58
@@ -161,7 +161,7 @@ func _quest_button(text: String, color: Color) -> Button:
 	b.custom_minimum_size = Vector2(140, 44)
 	b.add_theme_font_size_override("font_size", 24)
 	b.add_theme_color_override("font_color", color)
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	b.offset_top = -58
 	b.offset_bottom = -14
@@ -249,6 +249,7 @@ func show_dialogue(npc_name: String, lines: Array, offer := "", turnin := "") ->
 func hide_dialogue() -> void:
 	if not _panel.visible:
 		return
+	UIFocus.release(_panel)
 	_panel.visible = false
 	_hide_quest_buttons()
 	_update_pause()
@@ -308,7 +309,17 @@ func wants_interact() -> bool:
 	return _panel.visible or _talk_panel.visible
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Esc, Tab, Start or B walks away from the conversation (declining
+	# whatever was on offer) instead of opening the menu over it.
+	if _panel.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("menu")):
+		_on_quest_decline()
+		get_viewport().set_input_as_handled()
+		return
 	if not event.is_action_pressed("interact"):
+		return
+	# The menu is open on top: E belongs to it, not to what is beneath.
+	var menu := get_tree().get_first_node_in_group("char_menu")
+	if menu != null and menu.has_method("is_menu_open") and menu.is_menu_open():
 		return
 	if _panel.visible:
 		# Positive choice on the last line; otherwise advance.
@@ -349,6 +360,8 @@ func _update_text() -> void:
 		_decline_btn.visible = show_offer
 		_complete_btn.visible = show_turnin
 		_next_btn.visible = not show_offer and not show_turnin
+		var pick: Control = _accept_btn if show_offer else (_complete_btn if show_turnin else _next_btn)
+		UIFocus.focus_first(_panel, pick)
 
 func _process(delta: float) -> void:
 	if not _panel.visible:

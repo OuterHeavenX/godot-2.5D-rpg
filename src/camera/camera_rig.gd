@@ -142,20 +142,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_zoom(zoom_index + 1)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_drag_mouse = mb.pressed
-	elif event is InputEventMouseMotion and _drag_mouse:
-		orbit((event as InputEventMouseMotion).relative * MOUSE_SENS)
 	# Touch: a finger that lands on empty screen (the joystick and the
 	# buttons take theirs first) turns the camera.
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed and _drag_touch == -1:
 			_drag_touch = st.index
-		elif not st.pressed and st.index == _drag_touch:
-			_drag_touch = -1
+
+## Once a drag is ours it stays ours: its moves and its release are read
+## here, ahead of the GUI, so sliding over a button does not drop it.
+func _input(event: InputEvent) -> void:
+	if get_tree().paused:
+		return
+	if event is InputEventMouseMotion and _drag_mouse:
+		orbit((event as InputEventMouseMotion).relative * MOUSE_SENS)
+	elif event is InputEventMouseButton and _drag_mouse:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			_drag_mouse = false
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		if sd.index == _drag_touch:
 			orbit(sd.relative * TOUCH_SENS)
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if not st.pressed and st.index == _drag_touch:
+			_drag_touch = -1
 
 ## Turn the camera: x swings it round the hero, y tilts it (radians).
 func orbit(amount: Vector2) -> void:

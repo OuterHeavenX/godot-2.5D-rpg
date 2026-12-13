@@ -16,6 +16,7 @@ var _open := false
 var _tab_index := 0
 var _tab_btns: Array[Button] = []
 var _pages: Array[Control] = []
+var _page_scroll: ScrollContainer
 # Sidebar refs.
 var _side_level: Label
 var _side_hp_fill: ColorRect
@@ -54,9 +55,38 @@ func _ready() -> void:
 	_build_button() # last: stays above the menu so it can close it
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("menu"):
+	if event.is_action_pressed("menu") or (_open and event.is_action_pressed("ui_cancel")):
 		toggle()
 		get_viewport().set_input_as_handled()
+	elif _open and (event.is_action_pressed("ui_page_up") or _shoulder(event, JOY_BUTTON_LEFT_SHOULDER)):
+		_step_tab(-1)
+		get_viewport().set_input_as_handled()
+	elif _open and (event.is_action_pressed("ui_page_down") or _shoulder(event, JOY_BUTTON_RIGHT_SHOULDER)):
+		_step_tab(1)
+		get_viewport().set_input_as_handled()
+
+static func _shoulder(event: InputEvent, button: JoyButton) -> bool:
+	return event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == button
+
+## LB / RB (or Page Up / Down) flip through the tabs.
+func _step_tab(dir: int) -> void:
+	_select_tab(wrapi(_tab_index + dir, 0, _tab_btns.size()))
+	AudioMan.play("click")
+	UIFocus.focus_first(_menu_root, _tab_btns[_tab_index])
+
+## A page that rebuilds its list frees the button that held focus; hand
+## it back to the tab so the d-pad never goes dead.
+func _process(_delta: float) -> void:
+	if _open and not UIFocus.has_focus_inside(_menu_root) and _tab_index < _tab_btns.size():
+		_tab_btns[_tab_index].grab_focus()
+
+## A conversation or the shop owns the screen; the menu waits its turn.
+func _blocked_by_panel() -> bool:
+	var dialogue := get_tree().get_first_node_in_group("dialogue_ui")
+	if dialogue != null and dialogue.has_method("is_dialogue_open") and dialogue.is_dialogue_open():
+		return true
+	var shop := get_tree().get_first_node_in_group("shop_ui")
+	return shop != null and shop.has_method("is_shop_open") and shop.is_shop_open()
 
 func toggle() -> void:
 	if not _open:
@@ -65,6 +95,8 @@ func toggle() -> void:
 		if mm != null and mm.has_method("is_open") and mm.is_open():
 			return
 		if mm != null and mm.has_method("is_story_showing") and mm.is_story_showing():
+			return
+		if _blocked_by_panel():
 			return
 	_open = not _open
 	AudioMan.play("click")
@@ -76,7 +108,9 @@ func toggle() -> void:
 		_menu_root.modulate.a = 0.0
 		var tw := create_tween()
 		tw.tween_property(_menu_root, "modulate:a", 1.0, 0.2)
+		UIFocus.focus_first(_menu_root, _tab_btns[0])
 	else:
+		UIFocus.release(_menu_root)
 		_menu_root.visible = false
 		_update_pause()
 
@@ -144,7 +178,7 @@ func _build_menu() -> void:
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu_root.add_child(margin)
 
-	# Vertical stack: header, tab bar, content. Nothing scrolls.
+	# Vertical stack: header, tab bar, content. The content scrolls.
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 10)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -182,9 +216,12 @@ func _build_menu() -> void:
 	var tab_panel := PanelContainer.new()
 	tab_panel.add_theme_stylebox_override("panel", _panel_style())
 	vbox.add_child(tab_panel)
-	var tab_bar := HBoxContainer.new()
-	tab_bar.add_theme_constant_override("separation", 6)
-	tab_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	# A flow, not a row: on a phone held upright the tabs wrap onto a
+	# second line instead of pushing the whole menu off the screen.
+	var tab_bar := HFlowContainer.new()
+	tab_bar.add_theme_constant_override("h_separation", 6)
+	tab_bar.add_theme_constant_override("v_separation", 6)
+	tab_bar.alignment = FlowContainer.ALIGNMENT_CENTER
 	tab_panel.add_child(tab_bar)
 	for i in TABS.size():
 		var b := _make_tab(TABS[i])
@@ -197,11 +234,21 @@ func _build_menu() -> void:
 	close_btn.pressed.connect(toggle)
 	tab_bar.add_child(close_btn)
 
-	# ---- content pages (panel hugs the visible page; no scroller needed,
-	# pages are short)
-	var content := PanelContainer.new()
-	content.add_theme_stylebox_override("panel", _panel_style())
-	vbox.add_child(content)
+	# ---- content pages: the panel takes the rest of the screen and the
+	# page scrolls inside it (SKILLS, QUESTS and a long bag outgrow a
+	# landscape phone). Focus drags the scroll along for the d-pad.
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	panel.add_child(scroll)
+	_page_scroll = scroll
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
 	_pages = [
 		_build_status_page(),
 		_build_items_page(),
@@ -260,7 +307,7 @@ func _make_tab(text: String) -> Button:
 	b.custom_minimum_size = Vector2(0, 48)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 18)
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	_style_tab(b, false)
 	return b
 
@@ -326,7 +373,7 @@ func _big_button(text: String) -> Button:
 	b.text = text
 	b.add_theme_font_size_override("font_size", 24)
 	b.custom_minimum_size = Vector2(280, 56)
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.95, 0.78, 0.38, 0.12)
 	sb.set_border_width_all(2)
@@ -458,7 +505,7 @@ func _item_cell(id: String, count: int, selected: bool, worn: bool) -> Control:
 	var b := Button.new()
 	b.text = String(info.get("glyph", "?"))
 	b.custom_minimum_size = Vector2(64, 64)
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.add_theme_font_size_override("font_size", 26)
 	b.add_theme_color_override("font_color", col.lightened(0.35))
 	b.add_theme_color_override("font_hover_color", col.lightened(0.5))
@@ -685,7 +732,7 @@ func _weapon_cell(w: Dictionary, selected: bool, held: bool) -> Control:
 	var b := Button.new()
 	b.text = String(TYPE_GLYPH.get(String(w["type"]), "?"))
 	b.custom_minimum_size = Vector2(58, 58)
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.add_theme_font_size_override("font_size", 24)
 	b.add_theme_color_override("font_color", col.lightened(0.3))
 	b.add_theme_color_override("font_hover_color", col.lightened(0.5))
@@ -791,7 +838,7 @@ func _refresh_skills_page() -> void:
 		row.add_child(desc)
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(120, 44)
-		btn.focus_mode = Control.FOCUS_NONE
+		btn.focus_mode = Control.FOCUS_ALL
 		btn.add_theme_font_size_override("font_size", 20)
 		if rank >= maxr:
 			btn.text = "MAXED"
@@ -961,14 +1008,16 @@ func _build_save_page() -> Control:
 	var center := CenterContainer.new()
 	center.add_child(b)
 	v.add_child(center)
-	var slots := HBoxContainer.new()
-	slots.add_theme_constant_override("separation", 10)
-	slots.alignment = BoxContainer.ALIGNMENT_CENTER
+	var slots := HFlowContainer.new()
+	slots.add_theme_constant_override("h_separation", 10)
+	slots.add_theme_constant_override("v_separation", 10)
+	slots.alignment = FlowContainer.ALIGNMENT_CENTER
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_slot_btns.clear()
 	for i in range(1, SaveGame.SLOTS + 1):
 		var sb := _big_button("SLOT %d" % i)
-		sb.custom_minimum_size = Vector2(180, 44)
+		# Wide enough for "OVERWRITE SLOT 1?" so the row never jumps.
+		sb.custom_minimum_size = Vector2(250, 44)
 		sb.pressed.connect(_on_save_slot_pressed.bind(i))
 		slots.add_child(sb)
 		_slot_btns.append(sb)
@@ -1012,6 +1061,8 @@ func _select_tab(i: int) -> void:
 	for j in _tab_btns.size():
 		_style_tab(_tab_btns[j], j == i)
 		_pages[j].visible = j == i
+	if _page_scroll != null:
+		_page_scroll.scroll_vertical = 0
 	if TABS[i] == "MAGIC":
 		_refresh_magic_page()
 	if TABS[i] == "SKILLS":

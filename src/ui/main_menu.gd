@@ -5,6 +5,9 @@ extends CanvasLayer
 ## ending scene once the final quest is turned in.
 
 var _menu_root: Control
+## The title's own buttons: they step out of the focus order while a
+## panel (slots, how to play) is up, so the d-pad stays in the panel.
+var _title_btns: Array[Button] = []
 var _how_panel: PanelContainer
 var _slot_panel: PanelContainer
 var _slot_mode := "load"   # "load" or "new"
@@ -30,6 +33,28 @@ func _ready() -> void:
 	PartyMan.reset()
 	QuestMan.quest_turned_in.connect(_on_quest_turned_in)
 	get_tree().paused = true
+	UIFocus.focus_first(_menu_root)
+
+## Esc / B backs out of a panel on the title screen.
+func _unhandled_input(event: InputEvent) -> void:
+	if not _menu_root.visible or not event.is_action_pressed("ui_cancel"):
+		return
+	if _slot_panel.visible:
+		_close_panel(_slot_panel)
+		get_viewport().set_input_as_handled()
+	elif _how_panel.visible:
+		_close_panel(_how_panel)
+		get_viewport().set_input_as_handled()
+
+func _close_panel(panel: Control) -> void:
+	AudioMan.play("click")
+	panel.visible = false
+	_set_title_focusable(true)
+	UIFocus.focus_first(_menu_root)
+
+func _set_title_focusable(on: bool) -> void:
+	for b in _title_btns:
+		b.focus_mode = Control.FOCUS_ALL if on else Control.FOCUS_NONE
 
 func is_open() -> bool:
 	return _menu_root.visible
@@ -87,16 +112,19 @@ func _build() -> void:
 		var cont := _make_menu_button("CONTINUE", 64, Color(0.15, 0.55, 0.75), Color(0.4, 0.9, 1.0))
 		cont.pressed.connect(_open_slots.bind("load"))
 		vbox.add_child(cont)
+		_title_btns.append(cont)
 	var play := _make_menu_button("NEW GAME" if has_save else "PLAY", 64 if not has_save else 44,
 		Color(0.15, 0.55, 0.75) if not has_save else Color(0.55, 0.42, 0.15),
 		Color(0.4, 0.9, 1.0) if not has_save else Color(0.95, 0.78, 0.38))
 	play.pressed.connect(_on_play_pressed)
 	vbox.add_child(play)
+	_title_btns.append(play)
 
 	# How to play button.
 	var how := _make_menu_button("HOW TO PLAY", 40, Color(0.18, 0.20, 0.28), Color(0.6, 0.65, 0.8))
 	how.pressed.connect(_on_how)
 	vbox.add_child(how)
+	_title_btns.append(how)
 
 	# Footer hint.
 	var hint := Label.new()
@@ -113,6 +141,9 @@ func _build() -> void:
 func _build_slot_panel() -> void:
 	_slot_panel = PanelContainer.new()
 	_slot_panel.set_anchors_preset(Control.PRESET_CENTER)
+	# Grow both ways from the centre, or the panel hangs off to the right.
+	_slot_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_slot_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_slot_panel.visible = false
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.07, 0.12, 0.97)
@@ -131,6 +162,7 @@ func _open_slots(mode: String) -> void:
 	_slot_mode = mode
 	_slot_armed = 0
 	for c in _slot_panel.get_children():
+		_slot_panel.remove_child(c)
 		c.queue_free()
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -151,13 +183,16 @@ func _open_slots(mode: String) -> void:
 		b.pressed.connect(_on_slot_pressed.bind(i))
 		vbox.add_child(b)
 	var back := _make_menu_button("BACK", 26, Color(0.18, 0.20, 0.28), Color(0.6, 0.65, 0.8))
-	back.pressed.connect(func(): AudioMan.play("click"); _slot_panel.visible = false)
+	back.pressed.connect(_close_panel.bind(_slot_panel))
 	vbox.add_child(back)
 	_slot_panel.visible = true
+	_set_title_focusable(false)
+	UIFocus.focus_first(_slot_panel)
 
 func _on_slot_pressed(slot: int) -> void:
 	if _slot_mode == "load":
 		_slot_panel.visible = false
+		_set_title_focusable(true)
 		_on_continue(slot)
 		return
 	# New game into an occupied slot: ask for a second tap.
@@ -169,6 +204,7 @@ func _on_slot_pressed(slot: int) -> void:
 		b.text = "SLOT %d   TAP AGAIN TO OVERWRITE" % slot
 		return
 	_slot_panel.visible = false
+	_set_title_focusable(true)
 	_on_play(slot)
 
 func _on_play_pressed() -> void:
@@ -202,12 +238,24 @@ func _make_menu_button(text: String, font_size: int, bg: Color, border: Color) -
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	# Keyboard / gamepad focus: a bright outline over the button.
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.set_border_width_all(4)
+	focus.border_color = Color(1.0, 0.92, 0.6)
+	focus.set_corner_radius_all(14)
+	focus.expand_margin_left = 3
+	focus.expand_margin_right = 3
+	focus.expand_margin_top = 3
+	focus.expand_margin_bottom = 3
+	btn.add_theme_stylebox_override("focus", focus)
 	return btn
 
 func _build_how_panel() -> void:
 	_how_panel = PanelContainer.new()
 	_how_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_how_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_how_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_how_panel.visible = false
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.07, 0.12, 0.97)
@@ -216,13 +264,13 @@ func _build_how_panel() -> void:
 	style.set_corner_radius_all(16)
 	style.content_margin_left = 36
 	style.content_margin_right = 36
-	style.content_margin_top = 28
-	style.content_margin_bottom = 28
+	style.content_margin_top = 18
+	style.content_margin_bottom = 18
 	_how_panel.add_theme_stylebox_override("panel", style)
 	add_child(_how_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 4)
 	_how_panel.add_child(vbox)
 
 	var title := Label.new()
@@ -259,7 +307,8 @@ func _build_how_panel() -> void:
 		else:
 			lbl.text = "%s:  %s" % [line[0], line[1]]
 			lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 1.0))
-		lbl.add_theme_font_size_override("font_size", 22)
+		# Small enough that the whole sheet fits a 720-high screen.
+		lbl.add_theme_font_size_override("font_size", 19)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(lbl)
 
@@ -268,8 +317,7 @@ func _build_how_panel() -> void:
 	vbox.add_child(close)
 
 func _on_close_how() -> void:
-	AudioMan.play("click")
-	_how_panel.visible = false
+	_close_panel(_how_panel)
 
 func _on_play(slot := 1) -> void:
 	AudioMan.play("click")
@@ -333,3 +381,5 @@ func _on_continue(slot := 1) -> void:
 func _on_how() -> void:
 	AudioMan.play("click")
 	_how_panel.visible = true
+	_set_title_focusable(false)
+	UIFocus.focus_first(_how_panel)

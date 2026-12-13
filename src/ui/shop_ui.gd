@@ -19,6 +19,7 @@ var _shop_panel: Control
 var _title_label: Label
 var _gold_label: Label
 var _items_box: VBoxContainer
+var _close_btn: Button
 var _player: Node3D
 
 func _ready() -> void:
@@ -108,13 +109,21 @@ func _build_shop_panel() -> void:
 	close_btn.custom_minimum_size = Vector2(200, 50)
 	close_btn.add_theme_font_size_override("font_size", 28)
 	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.focus_mode = Control.FOCUS_ALL
 	close_btn.pressed.connect(_on_close_pressed)
+	_close_btn = close_btn
 	vbox.add_child(close_btn)
 	add_child(_shop_panel)
 
 func _refresh_items() -> void:
-	for child in _items_box.get_children():
+	# Keep keyboard / gamepad focus on the same row across a rebuild.
+	var focus_row := -1
+	var rows := _items_box.get_children()
+	for i in rows.size():
+		if UIFocus.has_focus_inside(rows[i]):
+			focus_row = i
+	for child in rows:
+		_items_box.remove_child(child)
 		child.queue_free()
 	_update_gold_label()
 	for item in _items:
@@ -160,10 +169,18 @@ func _refresh_items() -> void:
 						can_buy = false
 		if not can_buy:
 			buy_btn.disabled = true
-		buy_btn.focus_mode = Control.FOCUS_NONE
+		buy_btn.focus_mode = Control.FOCUS_ALL
 		buy_btn.pressed.connect(_on_buy_pressed.bind(item))
 		row.add_child(buy_btn)
 		_items_box.add_child(row)
+	if _shop_panel != null and _shop_panel.visible:
+		var keep: Control = null
+		if focus_row >= 0 and focus_row < _items_box.get_child_count():
+			keep = _items_box.get_child(focus_row).get_child(1) as Control
+		if keep == null or (keep as BaseButton).disabled:
+			keep = _close_btn
+		if focus_row >= 0 or not UIFocus.has_focus_inside(_shop_panel):
+			UIFocus.focus_first(_shop_panel, keep)
 
 func _update_gold_label() -> void:
 	if _player != null:
@@ -194,6 +211,7 @@ func _on_talk_pressed() -> void:
 	_refresh_blacksmith_inventory()
 	_refresh_wren_inventory()
 	_refresh_items()
+	UIFocus.focus_first(_shop_panel)
 	# Pause the game while shopping (like the menu does), whoever the seller is.
 	_update_pause()
 
@@ -203,6 +221,13 @@ func wants_interact() -> bool:
 
 ## Keyboard / gamepad: the interact action opens the shop from the prompt.
 func _unhandled_input(event: InputEvent) -> void:
+	# Back out of the shop with Esc, Tab, Start or B, like any other menu.
+	if _shop_panel.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("menu")):
+		_on_close_pressed()
+		get_viewport().set_input_as_handled()
+		return
+	if _menu_open():
+		return
 	if event.is_action_pressed("interact") and _talk_prompt.visible and not _shop_panel.visible:
 		_on_talk_pressed()
 		get_viewport().set_input_as_handled()
@@ -315,7 +340,12 @@ func _refresh_blacksmith_inventory() -> void:
 		})
 	_items = items
 
+func _menu_open() -> bool:
+	var menu := get_tree().get_first_node_in_group("char_menu")
+	return menu != null and menu.has_method("is_menu_open") and menu.is_menu_open()
+
 func _on_close_pressed() -> void:
+	UIFocus.release(_shop_panel)
 	_shop_panel.visible = false
 	# The game is paused while shopping, so the hero is still at the
 	# counter. Without putting the prompt back there was no way to open

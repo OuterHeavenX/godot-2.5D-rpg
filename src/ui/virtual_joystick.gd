@@ -40,6 +40,14 @@ func _gui_input(event: InputEvent) -> void:
 		if _mouse_active:
 			_update_knob(event.position)
 
+## The finger that lifted while the game was paused never reaches us, so
+## let go on pause, on hide and when leaving the tree.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_EXIT_TREE \
+			or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		if _touch_index != -1 or _mouse_active or output != Vector2.ZERO:
+			_release()
+
 func _update_knob(local_pos: Vector2) -> void:
 	var center := size * 0.5
 	var delta := local_pos - center
