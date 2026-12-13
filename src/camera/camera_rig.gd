@@ -26,9 +26,9 @@ extends Node3D
 
 ## Zoom presets: distance multiplier (of the 11m base) and pitch in degrees.
 const ZOOMS := [
-	{"name": "CLOSE", "dist": 0.52, "pitch": 10.0},
-	{"name": "NORMAL", "dist": 0.7, "pitch": 14.0},
-	{"name": "FAR", "dist": 0.98, "pitch": 21.0},
+	{"name": "CLOSE", "dist": 0.63, "pitch": 11.0},
+	{"name": "NORMAL", "dist": 0.85, "pitch": 15.0},
+	{"name": "FAR", "dist": 1.18, "pitch": 22.0},
 ]
 const LOOK_HEIGHT := 1.35      # aim at the chest, not the feet
 const FOV := 58.0
@@ -250,7 +250,7 @@ func _process(delta: float) -> void:
 		if boss != null:
 			var bp := boss.global_position
 			desired_focus = desired_focus.lerp(Vector3(bp.x, desired_focus.y, bp.z), BOSS_BLEND)
-			want_dist = maxf(want_dist, 0.7) + 0.25
+			want_dist = maxf(want_dist, 0.85) + 0.25
 			want_pitch += 4.0
 
 	if _snapped:
