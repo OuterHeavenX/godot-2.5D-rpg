@@ -66,7 +66,11 @@ jobs:
       - name: Web screenshot
         run: |
           cd tools && npm init -y > /dev/null && npm i --silent playwright@1.55.0
-          npx playwright install --with-deps chromium > /dev/null 2>&1
+          # The runner image ships Chrome; use it rather than downloading a
+          # browser build that may not support the image's OS release.
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          if [ -z "$CHROME_PATH" ]; then npx playwright install --with-deps chromium; fi
+          echo "browser: ${CHROME_PATH:-playwright chromium}"
           cd .. && node tools/web_screenshot.js docs screenshot.png
       - name: Upload screenshot
         uses: actions/upload-artifact@v4
