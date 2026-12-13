@@ -13,9 +13,9 @@ extends CharacterBody3D
 ## next swing is a guaranteed critical. Lock on (T / R3) to keep a foe
 ## framed and every swing and spell aimed at it.
 
-@export var speed: float = 5.0
-@export var accel: float = 12.0
-@export var turn_speed: float = 12.0
+@export var speed: float = 7.5
+@export var accel: float = 50.0  # reaches full speed in about 0.15s
+@export var turn_speed: float = 16.0
 
 const ANIM_IDLE := "Idle"
 const ANIM_WALK := "Walking_A"
@@ -39,7 +39,7 @@ const CRIT_MULT := 1.75
 const DODGE_IFRAMES := 0.4
 const DODGE_DISTANCE := 3.5
 const DODGE_TIME := 0.28
-const SPRINT_MULT := 1.7
+const SPRINT_MULT := 1.5
 const XP_BASE := 100
 
 signal hp_changed(hp: float, max_hp: float)
@@ -656,8 +656,8 @@ func toggle_sprint() -> void:
 	if dead:
 		return
 	sprinting = not sprinting
-	if not sprinting:
-		anim.speed_scale = 1.0
+	if anim.current_animation == ANIM_WALK:
+		anim.speed_scale = 1.6 if sprinting else 1.25
 	sprint_changed.emit(sprinting)
 
 ## XP needed to go from the current level to the next.
@@ -1380,7 +1380,8 @@ func _respawn() -> void:
 
 func _play(clip: StringName) -> void:
 	if anim.current_animation != clip:
-		anim.speed_scale = 1.45 if (clip == ANIM_WALK and sprinting) else 1.0
+		# The run cycle keeps pace with the faster hero (no foot sliding).
+		anim.speed_scale = (1.6 if sprinting else 1.25) if clip == ANIM_WALK else 1.0
 		anim.play(clip, 0.12)
 
 ## Play an attack clip so its strike lands inside `seconds`.

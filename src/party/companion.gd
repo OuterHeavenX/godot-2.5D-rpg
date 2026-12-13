@@ -269,8 +269,15 @@ func _follow(delta: float) -> void:
 		return
 	if to.length() > 0.6:
 		var dir := to.normalized()
-		velocity.x = dir.x * _move_speed
-		velocity.z = dir.z * _move_speed
+		# Fall behind a running hero and they run too, a touch faster so
+		# they close the gap rather than trail it.
+		var pace := _move_speed
+		if to.length() > 2.0:
+			var pv: Vector3 = player.get("velocity")
+			var hero_v := Vector2(pv.x, pv.z).length()
+			pace = maxf(pace, hero_v * 1.1)
+		velocity.x = dir.x * pace
+		velocity.z = dir.z * pace
 		_model.rotation.y = atan2(dir.x, dir.z)
 		_play_first(WALK_CLIPS)
 		if to.length() > 3.0 and get_real_velocity().length() < 0.3:

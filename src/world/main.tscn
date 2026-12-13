@@ -83,7 +83,7 @@ directional_shadow_max_distance = 45.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.663, 10)
 script = ExtResource("1_camerarig")
 target_path = NodePath("../Player")
-follow_speed = 5.0
+follow_speed = 6.5
 camera_offset = Vector3(0, 4.663, 10)
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig"]
