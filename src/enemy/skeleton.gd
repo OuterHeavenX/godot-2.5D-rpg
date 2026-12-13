@@ -5,6 +5,9 @@ extends CharacterBody3D
 
 signal died(skeleton: Skeleton)
 
+## Seconds from the end of a wind-up to the blow landing.
+const SWING_DELAY := 0.35
+
 var max_hp := 30.0
 var walk_speed := 2.2
 var chase_speed := 3.6
@@ -63,6 +66,9 @@ var _state := "wander"
 var _target := Vector3.ZERO
 var _idle_timer := 0.0
 var _attack_cd := 0.0
+## The pending blow of the current swing, and how long ago the swing began.
+var _swing_tw: Tween
+var _swing_age := 0.0
 var _windup_timer := 0.0
 var _hit_timer := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -168,7 +174,7 @@ func _physics_process(delta: float) -> void:
 				_state = "windup"
 				_windup_timer = windup_time
 				_warn_label.visible = true
-				core.telegraph_windup(windup_time)
+				core.telegraph_windup(windup_time + SWING_DELAY)
 			else:
 				_move_toward(to_player.normalized(), chase_speed, delta)
 				_play(anim_walk)
@@ -189,11 +195,18 @@ func _physics_process(delta: float) -> void:
 				_attack_cd = attack_cooldown
 				_warn_label.visible = false
 				_play(anim_attack)
-				var tw := create_tween()
-				tw.tween_interval(0.35)
-				tw.tween_callback(_deal_hit.bind(player))
+				_swing_age = 0.0
+				if _swing_tw != null:
+					_swing_tw.kill()
+				_swing_tw = create_tween()
+				_swing_tw.tween_interval(SWING_DELAY)
+				_swing_tw.tween_callback(_deal_hit.bind(player))
 		"attack":
-			_face(to_player, delta)
+			# Committed: the blow goes where the telegraph pointed. Only
+			# once it has landed may the foe turn to follow its target.
+			_swing_age += delta
+			if _swing_age > SWING_DELAY:
+				_face(to_player, delta)
 			velocity.x = move_toward(velocity.x, 0.0, 20.0 * delta)
 			velocity.z = move_toward(velocity.z, 0.0, 20.0 * delta)
 			# Recover when the swing is done, then re-engage.
@@ -327,7 +340,7 @@ func _deal_hit(player: Node3D) -> void:
 		return
 	var to: Vector3 = player.global_position - global_position
 	to.y = 0.0
-	if to.length() < attack_range * hit_reach and player.has_method("take_damage"):
+	if _in_strike_zone(player) and player.has_method("take_damage"):
 		player.take_damage(attack_damage, global_position)
 		core.on_dealt_hit(player, attack_damage)
 
@@ -371,6 +384,21 @@ func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 func facing_yaw() -> float:
 	return rig.rotation.y
 
+## Is `target` inside the blow's reach and, for a cone, its arc? The arc
+## matches the 110 degree telegraph, plus a little for the target's body.
+func _in_strike_zone(target: Node3D) -> bool:
+	var to: Vector3 = target.global_position - global_position
+	to.y = 0.0
+	var dist := to.length()
+	if dist >= attack_range * hit_reach:
+		return false
+	if windup_shape == "circle" or dist < 0.6:
+		return true
+	var yaw := facing_yaw()
+	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+	var half := deg_to_rad(55.0) + atan(0.5 / dist)
+	return fwd.angle_to(to) <= half
+
 ## Is this foe's blow about to land on `who`? (Perfect-dodge timing.)
 func is_about_to_strike(who: Node3D = null) -> bool:
 	if dead or (core != null and core.is_broken()):
@@ -379,15 +407,21 @@ func is_about_to_strike(who: Node3D = null) -> bool:
 		return false
 	if core != null and core.special_about_to_land():
 		return true
-	if _state == "windup" and _windup_timer < 0.45:
-		return true
-	return _state == "attack" and _attack_cd > attack_cooldown - 0.42
+	# Only the last instant before the blow lands, and only if it would
+	# actually reach: a dodge started early or far away is no feat.
+	if _state != "attack" or _swing_age < 0.08 or _swing_age > SWING_DELAY + 0.02:
+		return false
+	var victim := who if who != null else _nearest_victim()
+	return victim != null and _in_strike_zone(victim)
 
 ## Drop a wind-up that is being interrupted — the telegraph goes with it.
 ## Anything that yanks a foe out of "windup" from outside (a bandit's
 ## rally, a boss reset) has to call this.
 func cancel_windup() -> void:
 	_windup_timer = 0.0
+	if _swing_tw != null:
+		_swing_tw.kill()
+		_swing_tw = null
 	if _warn_label != null:
 		_warn_label.visible = false
 	if core != null:

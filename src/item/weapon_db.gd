@@ -126,9 +126,12 @@ static func mod_value(w: Dictionary, id: String) -> float:
 			total += float(m[1])
 	return total
 
+## Unique weapon ids: milliseconds since 1970, never repeating within a
+## session. (They used to wrap every 11.6 days and restart their counter
+## each session, so a new weapon could share an old one's id.)
 static func next_uid() -> int:
-	_uid_counter += 1
-	return int(Time.get_unix_time_from_system()) % 1000000 * 1000 + _uid_counter
+	_uid_counter = maxi(_uid_counter + 1, int(Time.get_unix_time_from_system() * 1000.0))
+	return _uid_counter
 
 ## The hero's starting knives.
 static func starter() -> Dictionary:

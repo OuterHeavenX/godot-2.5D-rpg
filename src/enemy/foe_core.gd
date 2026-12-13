@@ -43,6 +43,8 @@ var _broken_label: Label3D
 # Motion and damage over time.
 var knock := Vector3.ZERO
 var knock_resist := 0.0
+## The most a weapon's burn proc can do per second to a boss or an elite.
+const BURN_DPS_CAP := 8.0
 var _burn_timer := 0.0
 var _burn_dps := 0.0
 var _burn_tick := 0.0
@@ -142,7 +144,8 @@ func process_moves(delta: float, victim: Node3D, dist: float) -> bool:
 
 ## Scale an incoming blow (broken bonus, elite shield). Returns the amount.
 func modify_incoming(amount: float, info: Dictionary) -> float:
-	if is_broken():
+	# Burns tick on regardless; only real blows find the opening.
+	if is_broken() and not bool(info.get("dot", false)):
 		amount *= BROKEN_DAMAGE_MULT
 		amount *= float(info.get("broken_mult", 1.0))
 	if shield_up and not bool(info.get("dot", false)):
@@ -159,7 +162,12 @@ func on_hit(from_pos: Vector3, info: Dictionary) -> void:
 	if kb > 0.0 and away.length() > 0.01:
 		knock += away.normalized() * kb
 	if randf() * 100.0 < float(info.get("burn", 0.0)):
-		ignite(4.0, maxf(3.0, float(foe.get("max_hp")) * 0.03))
+		# A share of the foe's health, but a boss or an elite is not
+		# meant to melt to one lucky proc.
+		var burn_dps := float(foe.get("max_hp")) * 0.03
+		if _is_boss() or affix != "":
+			burn_dps = minf(burn_dps, BURN_DPS_CAP)
+		ignite(4.0, maxf(3.0, burn_dps))
 	if randf() * 100.0 < float(info.get("frost", 0.0)) and foe.has_method("apply_slow"):
 		foe.apply_slow(3.0)
 		HitEffects.burst(foe.get_tree().current_scene, foe.global_position + Vector3(0, 1.0, 0), Color(0.5, 0.85, 1.0))
@@ -220,6 +228,20 @@ func _end_stagger() -> void:
 		_broken_label.visible = false
 	if not bool(foe.get("dead")):
 		foe.set("_state", "chase")
+
+## A boss resetting after the hero falls: back on its feet, guard up,
+## no special half-cast, no fire still eating at it.
+func reset_fight() -> void:
+	stagger_timer = 0.0
+	poise = max_poise
+	_poise_idle = 0.0
+	if _broken_label != null:
+		_broken_label.visible = false
+	cancel_special()
+	clear_telegraph()
+	_burn_timer = 0.0
+	_burn_dps = 0.0
+	knock = Vector3.ZERO
 
 # ---------------------------------------------------------------- telegraphs
 
@@ -391,7 +413,7 @@ func is_in_special() -> bool:
 
 ## True in the instant before a blow lands (for perfect dodges).
 func special_about_to_land() -> bool:
-	return _sp_phase == "windup" and _sp_timer < 0.32 or _sp_phase == "act" and special == "lunge"
+	return _sp_phase == "windup" and _sp_timer < 0.25 or _sp_phase == "act" and special == "lunge"
 
 func _strike(target: Node3D, mult: float) -> void:
 	if not target.has_method("take_damage"):
@@ -479,11 +501,14 @@ func apply_elite_stats() -> void:
 	foe.set("xp_reward", int(foe.get("xp_reward")) * 3)
 	foe.set("gold_min", int(foe.get("gold_min")) * 3)
 	foe.set("gold_max", int(foe.get("gold_max")) * 3)
+	# chase_speed is rebuilt by every scale_to_level, so the swift pace is
+	# re-applied each time; the rest is only ever set once.
+	if affix == "swift":
+		foe.set("chase_speed", float(foe.get("chase_speed")) * 1.4)
 	if not _elite_applied:
 		max_poise *= 1.6
 		poise = max_poise
 		if affix == "swift":
-			foe.set("chase_speed", float(foe.get("chase_speed")) * 1.4)
 			foe.set("windup_time", float(foe.get("windup_time")) * 0.8)
 			foe.set("attack_cooldown", float(foe.get("attack_cooldown")) * 0.75)
 	_elite_applied = true
@@ -491,6 +516,9 @@ func apply_elite_stats() -> void:
 ## Elite on-hit effects, called whenever this foe lands a blow.
 func on_dealt_hit(target: Node3D, dmg: float) -> void:
 	if not is_instance_valid(target) or bool(target.get("dead")):
+		return
+	# A blow that passed through a dodge carries no affix with it.
+	if target.has_method("is_invulnerable") and bool(target.call("is_invulnerable")):
 		return
 	match affix:
 		"burning":

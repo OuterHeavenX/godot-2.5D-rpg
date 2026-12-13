@@ -11,6 +11,8 @@ var _t := 0.0
 var _spin: Node3D
 var _collected := false
 var _warned := false
+var _area: Area3D
+var _retry := 0.0
 
 static func create(w: Dictionary) -> WeaponDrop:
 	var d := WeaponDrop.new()
@@ -67,6 +69,7 @@ func _ready() -> void:
 	label.position = Vector3(0, 1.25, 0)
 	add_child(label)
 	var area := Area3D.new()
+	_area = area
 	var cs := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = PICKUP_RADIUS
@@ -82,13 +85,22 @@ func _process(delta: float) -> void:
 	_t += delta
 	_spin.position.y = sin(_t * 2.4) * 0.08
 	_spin.rotation.y = _t * 1.2
+	# Standing on it with a full bag, then scrapping something: pick it up
+	# without having to step off and back on.
+	_retry -= delta
+	if _retry <= 0.0 and _warned and _area != null:
+		_retry = 0.5
+		for b in _area.get_overlapping_bodies():
+			if try_collect(b):
+				return
 
 func _on_body_entered(body: Node3D) -> void:
 	try_collect(body)
 
 ## Pick the weapon up (also used by tests).
 func try_collect(body: Node) -> bool:
-	if _collected or not body.is_in_group("player") or not body.has_method("add_weapon"):
+	if _collected or not body.is_in_group("player") or not body.has_method("add_weapon") \
+			or bool(body.get("dead")):
 		return false
 	if not body.add_weapon(weapon):
 		if not _warned:

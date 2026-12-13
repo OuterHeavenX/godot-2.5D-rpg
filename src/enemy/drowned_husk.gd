@@ -41,11 +41,10 @@ var _lurk_spot := Vector2.ZERO
 
 var _lurking := false
 var _burst_timer := 0.0
-var _base_chase := 0.0
+var _burst_speed := -1.0
 
 func _ready() -> void:
 	super._ready()
-	_base_chase = chase_speed
 	_lurk_spot = Vector2(
 		LURK_X + randf_range(-2.2, 1.2),
 		randf_range(IslandLake.WATER_Z0 + 3.0, IslandLake.WATER_Z1 - 5.0))
@@ -71,7 +70,9 @@ func _surface() -> void:
 	rig.position.y = 0.0
 	_state = "chase"
 	_burst_timer = BURST_TIME
-	chase_speed = _base_chase * BURST_MULT
+	if _burst_speed < 0.0:
+		chase_speed *= BURST_MULT
+		_burst_speed = chase_speed
 	AudioMan.play("growl", 0.7, -2.0)
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 0.3, 0), Color(0.2, 0.35, 0.5))
 
@@ -84,7 +85,9 @@ func _physics_process(delta: float) -> void:
 	if _burst_timer > 0.0:
 		_burst_timer -= delta
 		if _burst_timer <= 0.0:
-			chase_speed = _base_chase
+			if is_equal_approx(chase_speed, _burst_speed):
+				chase_speed /= BURST_MULT
+			_burst_speed = -1.0
 	if _state == "lurk":
 		# Wait, submerged, for something warm to walk the shore.
 		var victim := _nearest_victim()

@@ -24,6 +24,10 @@ var _dives_left := 2
 var _submerged := false
 var _submerge_timer := 0.0
 var _sweep_cd := 5.0
+## Seconds left on the sweep's wind-up, 0 when none is coming.
+var _sweep_windup := 0.0
+var _sweep_marker: Telegraph
+const SWEEP_WINDUP := 0.8
 
 func _init() -> void:
 	display_name = "Gholl"
@@ -108,8 +112,24 @@ func _physics_process(delta: float) -> void:
 			_resurface()
 		return
 	_sweep_cd = maxf(0.0, _sweep_cd - delta)
-	if _sweep_cd <= 0.0 and _state in ["chase", "windup", "attack"]:
-		_sweep()
+	if _sweep_windup > 0.0:
+		# Rooted, gathering the pool: a blow that breaks it ends the sweep.
+		if core.is_broken():
+			_cancel_sweep()
+		else:
+			_hit_timer = maxf(0.0, _hit_timer - delta)
+			_slow_timer = maxf(0.0, _slow_timer - delta)
+			core.tick(delta)
+			velocity.x = move_toward(velocity.x, 0.0, 20.0 * delta)
+			velocity.z = move_toward(velocity.z, 0.0, 20.0 * delta)
+			move_and_slide()
+			_sweep_windup -= delta
+			if _sweep_windup <= 0.0:
+				_sweep()
+			return
+	elif _sweep_cd <= 0.0 and _state in ["chase", "windup", "attack"] and not core.is_broken():
+		_begin_sweep()
+		return
 	super._physics_process(delta)
 	# It goes under at two thirds and at one third, and comes back worse.
 	var threshold := max_hp * (float(_dives_left) / 3.0)
@@ -118,8 +138,32 @@ func _physics_process(delta: float) -> void:
 
 ## A long reach across its own ground: everything standing on the pool
 ## gets hit, whether it is in front of Gholl or not.
-func _sweep() -> void:
+func _begin_sweep() -> void:
+	cancel_windup()
+	_state = "chase"
 	_sweep_cd = SWEEP_COOLDOWN
+	_sweep_windup = SWEEP_WINDUP
+	_sweep_marker = Telegraph.spawn(get_tree().current_scene, global_position, "circle",
+		SWEEP_RADIUS, SWEEP_WINDUP)
+	AudioMan.play("growl", 0.5, -4.0)
+
+func _cancel_sweep() -> void:
+	_sweep_windup = 0.0
+	if _sweep_marker != null and is_instance_valid(_sweep_marker):
+		_sweep_marker.finish()
+	_sweep_marker = null
+
+## The perfect-dodge window covers the sweep's last instant too.
+func is_about_to_strike(who: Node3D = null) -> bool:
+	if _sweep_windup > 0.0:
+		if dead or _sweep_windup > 0.25:
+			return false
+		var victim := who if who != null else _nearest_victim()
+		return victim != null and global_position.distance_to(victim.global_position) <= SWEEP_RADIUS
+	return super.is_about_to_strike(who)
+
+func _sweep() -> void:
+	_cancel_sweep()
 	AudioMan.play("squish", 0.6, 0.0)
 	HitEffects.burst(get_tree().current_scene,
 		global_position + Vector3(0, 0.4, 0), Color(0.3, 0.6, 0.4))
@@ -134,6 +178,10 @@ func _sweep() -> void:
 ## Down into the pool: untouchable, and the water starts giving things up.
 func _submerge() -> void:
 	_dives_left -= 1
+	# Whatever it was doing up top ends: the swing, the sweep, the stagger.
+	_cancel_sweep()
+	cancel_windup()
+	core.reset_fight()
 	_submerged = true
 	_submerge_timer = SUBMERGE_TIME
 	_state = "dive"
@@ -192,6 +240,13 @@ func _on_player_died() -> void:
 	if dead:
 		return
 	hp = max_hp
+	_cancel_sweep()
+	_sweep_cd = 5.0
+	cancel_windup()
+	if core != null:
+		core.reset_fight()
+	_state = "wander"
+	_attack_cd = 0.0
 	_dives_left = 2
 	attack_cooldown = float(_fight_base["cd"])
 	chase_speed = float(_fight_base["chase"])

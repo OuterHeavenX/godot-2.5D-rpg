@@ -11,6 +11,10 @@ var _base_y := 1.0
 const LURE_TRIGGER := 5.5
 const LURE_RELEASE := 9.5
 var _lures_left := 3
+## A lure gives up after this long, so a wisp pinned against a wall or
+## its roam edge does not drift in place forever.
+const LURE_MAX_TIME := 3.0
+var _lure_time := 0.0
 
 func _init() -> void:
 	special_move = "bolt"
@@ -70,8 +74,15 @@ func _physics_process(delta: float) -> void:
 		# bookkeeping itself: without this a chilled or slowed wisp kept
 		# the debuff for the whole lure and its glow stopped pulsing.
 		_tick_timers(delta)
+		# Burns, knockback and a broken stagger keep running while it lures.
+		core.tick(delta)
+		_lure_time += delta
+		if core.is_broken():
+			_state = "chase"
 		var victim := _nearest_victim()
-		if victim == null:
+		if _state != "lure":
+			pass
+		elif victim == null:
 			_state = "wander"
 		else:
 			var away: Vector3 = global_position - victim.global_position
@@ -80,7 +91,8 @@ func _physics_process(delta: float) -> void:
 			# Drift away from the victim, bending east toward the water.
 			var dir := (away.normalized() + Vector3(0.8, 0, 0)).normalized()
 			_move_toward(dir, chase_speed * 0.9, delta)
-			if d > LURE_RELEASE or global_position.x > IslandLake.WATER_X0 + 6.0:
+			if d > LURE_RELEASE or global_position.x > IslandLake.WATER_X0 + 6.0 \
+					or _lure_time > LURE_MAX_TIME:
 				_lures_left -= 1
 				_state = "chase"
 		_animate(delta)
@@ -96,6 +108,7 @@ func _physics_process(delta: float) -> void:
 		var victim := _nearest_victim()
 		if victim != null and global_position.distance_to(victim.global_position) < LURE_TRIGGER:
 			_state = "lure"
+			_lure_time = 0.0
 
 func is_luring() -> bool:
 	return _state == "lure"

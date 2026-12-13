@@ -247,6 +247,11 @@ func _on_player_died() -> void:
 	if dead:
 		return
 	hp = max_hp
+	cancel_windup()
+	if core != null:
+		core.reset_fight()
+	_state = "wander"
+	_attack_cd = 0.0
 	_court_woken = false
 	attack_cooldown = float(_fight_base["cd"])
 	chase_speed = float(_fight_base["chase"])

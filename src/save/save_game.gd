@@ -279,6 +279,9 @@ static func apply_progress(d: Dictionary, player: Node, mgr: Node) -> void:
 		pos = Vector3(0, 0.1, 0)
 	player.global_position = pos
 	PartyMan.teleport_with(pos + Vector3(1.2, 0.0, 0.0))
+	# The camera was still framing wherever the hero stood before the load.
+	if player.has_method("_snap_camera"):
+		player.call("_snap_camera")
 	# Wake wherever the hero just landed before the next poll would: a
 	# sleeping region has no floor, and a load can drop them into one.
 	var runtime := player.get_tree().get_first_node_in_group("region_runtime")

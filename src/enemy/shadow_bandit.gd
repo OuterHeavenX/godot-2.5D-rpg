@@ -36,11 +36,12 @@ const ENRAGE_MULT := 1.3
 var _fled_once := false
 var _flee_timer := 0.0
 var _enrage_timer := 0.0
-var _base_damage := 0.0
+## The damage this bandit hits for while enraged, so the rage can be
+## taken off again without forgetting elite or level scaling.
+var _enraged_damage := -1.0
 
 func _ready() -> void:
 	super._ready()
-	_base_damage = attack_damage
 	# Dark violet shadow tint.
 	_tint_rig(Color(0.55, 0.45, 0.8))
 
@@ -50,7 +51,11 @@ func _physics_process(delta: float) -> void:
 	if _enrage_timer > 0.0:
 		_enrage_timer -= delta
 		if _enrage_timer <= 0.0:
-			attack_damage = _base_damage
+			# Only undo the rage if nothing (a level rescale) has
+			# rewritten the damage since.
+			if is_equal_approx(attack_damage, _enraged_damage):
+				attack_damage /= ENRAGE_MULT
+			_enraged_damage = -1.0
 	if _state != "flee":
 		super._physics_process(delta)
 		return
@@ -79,11 +84,16 @@ func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 	super.take_damage(amount, from_pos, info)
 	if dead or _fled_once or hp > max_hp * 0.35:
 		return
+	# A broken bandit is on the ground; it cannot run yet.
+	if core != null and core.is_broken():
+		return
 	# Break off and run.
 	_fled_once = true
 	_state = "flee"
 	_flee_timer = FLEE_TIME
-	_warn_label.visible = false
+	cancel_windup()
+	if core != null:
+		core.cancel_special()
 	AudioMan.play("laugh", 1.3, -4.0)
 
 ## Whistle: every bandit nearby joins the hunt, and this one comes back enraged.
@@ -100,7 +110,9 @@ func _regroup() -> void:
 	cancel_windup()
 	_state = "chase"
 	_enrage_timer = ENRAGE_TIME
-	attack_damage = _base_damage * ENRAGE_MULT
+	if _enraged_damage < 0.0:
+		attack_damage *= ENRAGE_MULT
+		_enraged_damage = attack_damage
 	AudioMan.play("laugh", 0.8, -2.0)
 
 func is_enraged() -> bool:

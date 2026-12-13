@@ -371,9 +371,12 @@ func _is_indoors() -> bool:
 
 func _lock_target() -> Node3D:
 	var t: Variant = target.get("lock_target")
-	if t is Node3D and is_instance_valid(t) and not bool((t as Node3D).get("dead")):
-		return t as Node3D
-	return null
+	# Check validity first: a freed lock target errors on any other test.
+	if t == null or not is_instance_valid(t) or not (t is Node3D):
+		return null
+	if bool((t as Node3D).get("dead")):
+		return null
+	return t as Node3D
 
 ## The nearest living guardian that is actually fighting (not wandering).
 func _engaged_boss() -> Node3D:

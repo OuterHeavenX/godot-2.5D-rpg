@@ -299,12 +299,24 @@ func _animate(delta: float) -> void:
 
 func _on_player_died() -> void:
 	# The heart reclaims its strength if the hero falls.
-	if not dead:
-		hp = max_hp
-		_phase_two = false
-		chase_speed = 3.4
-		attack_cooldown = 2.4
-		_volley_cooldown = 7.0
+	if dead:
+		return
+	hp = max_hp
+	_phase_two = false
+	chase_speed = 3.4
+	attack_cooldown = 2.4
+	_volley_cooldown = 7.0
+	_state = "wander"
+	_attack_cd = 0.0
+	cancel_windup()
+	if core != null:
+		core.reset_fight()
+	# Back to its calm, blue glow.
+	if _core_mat != null:
+		_core_mat.emission_energy_multiplier = 2.0
+	if _eye_mat != null:
+		_eye_mat.emission = Color(0.5, 0.85, 1.0)
+		_eye_mat.emission_energy_multiplier = 3.0
 
 func _die() -> void:
 	dead = true

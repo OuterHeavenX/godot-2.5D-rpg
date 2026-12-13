@@ -136,6 +136,7 @@ var _buffer_t := 0.0
 var _counter_timer := 0.0   # after a perfect dodge: next swing crits
 var _dodge_started := 0.0   # seconds since the last dodge began
 var _perfect_used := false
+var _swing_tween: Tween      # the pending blows of the current swing
 var _time_fx: Array = []    # [end_msec, time_scale]
 var _lock_ring: MeshInstance3D
 var _heavy_held := false
@@ -144,7 +145,7 @@ var _slash: MeshInstance3D
 
 ## Chill the player (ice attacks): movement slowed to 60% while active.
 func apply_chill(duration: float) -> void:
-	if dead or bool(ItemDB.get_item(accessory).get("chill_immune", false)):
+	if dead or _iframes > 0.0 or bool(ItemDB.get_item(accessory).get("chill_immune", false)):
 		return
 	_chill_timer = maxf(_chill_timer, duration)
 
@@ -362,6 +363,20 @@ func _ready() -> void:
 	ensure_weapon()
 	anim.play(ANIM_IDLE)
 
+## Slow motion and hit-stop must never outlive the moment: a menu opened
+## mid-effect froze the game's speed, and quitting to the title carried
+## it into the next game.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_EXIT_TREE:
+		_time_fx.clear()
+		Engine.time_scale = 1.0
+
+func _cancel_swing() -> void:
+	if _swing_tween != null and _swing_tween.is_valid():
+		_swing_tween.kill()
+	_swing_tween = null
+	_attack_timer = 0.0
+
 func _process(delta: float) -> void:
 	_update_time_fx()
 	_update_lock(delta)
@@ -378,6 +393,8 @@ func _process(delta: float) -> void:
 				"-%d" % int(dmg), Color(1.0, 0.55, 0.15))
 			if hp <= 0.0:
 				_die()
+		if _burn_timer <= 0.0:
+			_burn_dps = 0.0
 	# Total adventuring time (pauses with the game).
 	play_time += delta
 	# Mana regenerates over time.
@@ -479,6 +496,9 @@ func find_weapon(uid: int) -> Dictionary:
 func add_weapon(w: Dictionary) -> bool:
 	if w.is_empty() or weapons.size() >= WEAPON_BAG:
 		return false
+	# Never two weapons with one id (equip and scrap find them by it).
+	while not find_weapon(int(w.get("uid", 0))).is_empty() or int(w.get("uid", 0)) == 0:
+		w["uid"] = WeaponDB.next_uid()
 	weapons.append(w)
 	if equipped_uid == 0 or find_weapon(equipped_uid).is_empty():
 		equipped_uid = int(w["uid"])
@@ -863,7 +883,10 @@ func _start_swing(swing: Dictionary) -> void:
 		# Gather: a beat of stillness and a spark before the blow.
 		HitEffects.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(1.0, 0.85, 0.4))
 		AudioMan.play("dodge", 0.6, -6.0)
+	if _swing_tween != null and _swing_tween.is_valid():
+		_swing_tween.kill()
 	var tw := create_tween()
+	_swing_tween = tw
 	if float(swing["windup"]) > 0.0:
 		tw.tween_interval(float(swing["windup"]))
 	tw.tween_callback(_begin_blow.bind(swing))
@@ -875,7 +898,7 @@ func _start_swing(swing: Dictionary) -> void:
 	if not heavy and skill_rank("twin_slash") > 0:
 		tw.tween_interval(0.1)
 		tw.tween_callback(_deal_attack_hit.bind(swing, 0.5, 99))
-	if bool(swing["finisher"]) and String(equipped_weapon().get("power", "")) == "echo":
+	if not heavy and bool(swing["finisher"]) and String(equipped_weapon().get("power", "")) == "echo":
 		tw.tween_interval(0.12)
 		tw.tween_callback(_deal_attack_hit.bind(swing, 0.6, 98))
 
@@ -941,6 +964,8 @@ func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> vo
 	for node in get_tree().get_nodes_in_group("skeletons"):
 		if node == null or bool(node.get("dead")) or not node.has_method("take_damage"):
 			continue
+		if not (node as Node3D).is_visible_in_tree():
+			continue
 		var to: Vector3 = node.global_position - global_position
 		to.y = 0.0
 		var size_bonus := 0.6 * maxf(0.0, (node as Node3D).scale.x - 1.0)
@@ -959,13 +984,16 @@ func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> vo
 		var target_broken := core != null and bool(core.call("is_broken"))
 		if target_broken and String(w.get("power", "")) == "executioner":
 			broken_mult *= 2.0
-		if target_broken and heavy and not extra:
+		if target_broken and heavy and not extra and hit_index == 0:
 			broken_mult *= 2.0 # FINISHER
 			finisher_any = true
 			HitEffects.callout(get_tree().current_scene, (node as Node3D).global_position + Vector3(0, 3.0, 0),
 				"FINISHER", Color(1.0, 0.4, 0.2), 88)
 		var info := {
-			"poise": 0.0 if extra else float(swing["poise"]) * (1.0 + WeaponDB.mod_value(w, "poise") / 100.0) * (1.5 if _counter_timer > 0.0 else 1.0),
+			# A multi-hit swing (the whirl) shares its poise damage out
+			# across its hits instead of dealing it in full each time.
+			"poise": 0.0 if extra else float(swing["poise"]) / float(maxi(1, int(swing["hits"]))) \
+				* (1.0 + WeaponDB.mod_value(w, "poise") / 100.0) * (1.5 if _counter_timer > 0.0 else 1.0),
 			"knockback": 0.0 if extra else float(swing["knockback"]),
 			"crit": crit, "broken_mult": broken_mult,
 			"burn": WeaponDB.mod_value(w, "burn"), "frost": WeaponDB.mod_value(w, "frost"),
@@ -1019,7 +1047,7 @@ func cast_spell() -> bool:
 	return cast_specific_spell(selected_spell)
 
 func cast_specific_spell(spell_id: String) -> bool:
-	if dead:
+	if dead or _hit_timer > 0.0 or _dodge_timer > 0.0 or _swing_locked():
 		return false
 	var info := Spells.get_info(spell_id)
 	if info.is_empty():
@@ -1027,6 +1055,9 @@ func cast_specific_spell(spell_id: String) -> bool:
 	if not is_spell_unlocked(spell_id):
 		return false
 	var cost := spell_cost(int(info["mp"]))
+	if String(info["kind"]) == "instant" and hp >= max_hp:
+		AudioMan.play("click")
+		return false
 	if mp < cost:
 		AudioMan.play("click")
 		return false
@@ -1125,7 +1156,7 @@ func try_dodge() -> void:
 		return
 	if not _spend_stamina(1.0):
 		return
-	_attack_timer = 0.0 # a dodge cancels a swing's recovery
+	_cancel_swing() # a dodge cancels a swing's recovery, and any blow still to come
 	_dodge_cd = 0.35
 	_dodge_timer = DODGE_TIME
 	_iframes = DODGE_IFRAMES
@@ -1190,7 +1221,7 @@ func _frostwake() -> void:
 
 ## Set the hero burning (elite foes): damage over time, no flinch.
 func apply_burn(seconds: float, dps: float) -> void:
-	if dead:
+	if dead or _iframes > 0.0:
 		return
 	_burn_timer = maxf(_burn_timer, seconds)
 	_burn_dps = maxf(_burn_dps, dps)
@@ -1198,7 +1229,8 @@ func apply_burn(seconds: float, dps: float) -> void:
 # ---------------------------------------------------------------- lock-on
 
 func _lock_valid() -> bool:
-	return lock_target != null and is_instance_valid(lock_target) and not bool(lock_target.get("dead"))
+	return lock_target != null and is_instance_valid(lock_target) and not bool(lock_target.get("dead")) \
+		and lock_target.is_visible_in_tree()
 
 ## Lock onto the best foe in front of the hero, or let go.
 func toggle_lock() -> void:
@@ -1300,8 +1332,8 @@ func take_damage(amount: float, from_pos: Vector3) -> void:
 	if hp <= 0.0:
 		_die()
 	else:
-		# A blow knocks you out of a swing.
-		_attack_timer = 0.0
+		# A blow knocks you out of a swing, blows still to come included.
+		_cancel_swing()
 		_combo_step = 0
 		_hit_timer = 0.35
 		_play(ANIM_HIT)
@@ -1318,7 +1350,8 @@ func _die() -> void:
 	hp = 0.0
 	stamina = 0.0
 	_burn_timer = 0.0
-	_attack_timer = 0.0
+	_burn_dps = 0.0
+	_cancel_swing()
 	_combo_step = 0
 	_buffer = ""
 	_time_fx.clear()
@@ -1350,6 +1383,7 @@ func _recover_from_void() -> void:
 	var runtime := get_tree().get_first_node_in_group("region_runtime")
 	if runtime != null and runtime.has_method("sync_now"):
 		runtime.call("sync_now")
+	_snap_camera()
 	var hud := get_tree().get_first_node_in_group("hud")
 	if hud != null and hud.has_method("toast"):
 		hud.toast("You lost your footing")
@@ -1365,8 +1399,15 @@ func _respawn() -> void:
 	mp = max_mp
 	stamina = float(max_stamina)
 	_burn_timer = 0.0
+	_burn_dps = 0.0
+	_chill_timer = 0.0
 	_counter_timer = 0.0
-	_attack_timer = 0.0
+	_cancel_swing()
+	_swing = {}
+	_combo_step = 0
+	_buffer = ""
+	_stamina_delay = 0.0
+	_perfect_used = false
 	_hit_timer = 0.0
 	_dodge_timer = 0.0
 	_dodge_cd = 0.0
@@ -1377,6 +1418,14 @@ func _respawn() -> void:
 	atb_changed.emit(atb)
 	stamina_changed.emit(stamina, max_stamina)
 	_play(_idle_anim())
+	_snap_camera()
+
+## Cut the camera straight to the hero after a jump across the map (a
+## respawn, a fall, a load) instead of letting it sweep over the world.
+func _snap_camera() -> void:
+	var cam := get_tree().get_first_node_in_group("camera_rig")
+	if cam != null and cam.has_method("snap"):
+		cam.call("snap")
 
 func _play(clip: StringName) -> void:
 	if anim.current_animation != clip:

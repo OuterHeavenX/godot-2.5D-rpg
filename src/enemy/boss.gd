@@ -90,9 +90,9 @@ func _on_player_died() -> void:
 	hp = max_hp
 	_state = "wander"
 	_attack_cd = 0.0
-	_windup_timer = 0.0
-	if _warn_label != null:
-		_warn_label.visible = false
+	cancel_windup()
+	if core != null:
+		core.reset_fight()
 
 func _die() -> void:
 	_begin_death()

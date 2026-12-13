@@ -14,6 +14,8 @@ const CHARGE_MAX := 19.0
 const CHARGE_SPEED := 12.5
 const CHARGE_TIME := 0.75
 const CHARGE_DAMAGE := 24.0
+## He plants his feet and lowers his head this long before the rush.
+const CHARGE_WINDUP := 0.55
 const REAVER_SCENE := preload("res://src/enemy/ash_reaver.tscn")
 
 var boss_id := "kael"
@@ -25,6 +27,7 @@ var _charge_cd := 4.0
 var _charge_timer := 0.0
 var _charge_dir := Vector3.ZERO
 var _charge_hit := false
+var _charge_windup := 0.0
 var _phase_two := false
 var _rage_tinted := false
 
@@ -84,8 +87,24 @@ func _build_nameplate() -> void:
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
-	if _charge_timer > 0.0 and core != null and core.is_broken():
-		_charge_timer = 0.0 # broken mid-rush: he stumbles to a halt
+	if (_charge_timer > 0.0 or _charge_windup > 0.0) and core != null and core.is_broken():
+		# Broken mid-rush: he stumbles to a halt.
+		_charge_timer = 0.0
+		_charge_windup = 0.0
+		_warn_label.visible = false
+		core.clear_telegraph()
+	if _charge_windup > 0.0:
+		_charge_windup -= delta
+		_hit_timer = maxf(0.0, _hit_timer - delta)
+		core.tick(delta)
+		_face(_charge_dir, delta)
+		velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 30.0 * delta)
+		move_and_slide()
+		if _charge_windup <= 0.0:
+			_charge_timer = CHARGE_TIME
+			_play(anim_walk)
+		return
 	if _charge_timer > 0.0:
 		_run_charge(delta)
 		return
@@ -104,18 +123,19 @@ func _physics_process(delta: float) -> void:
 		_enter_phase_two()
 
 func _begin_charge(dir: Vector3) -> void:
-	_charge_timer = CHARGE_TIME
+	cancel_windup()
+	_charge_windup = CHARGE_WINDUP
 	_charge_cd = CHARGE_COOLDOWN
 	_charge_dir = dir
 	# Paint the rush's path on the ground.
 	if core != null:
 		core.clear_telegraph()
 		var t := Telegraph.spawn(get_tree().current_scene, global_position, "line",
-			CHARGE_SPEED * CHARGE_TIME, CHARGE_TIME * 0.6, {"width": 2.2})
+			CHARGE_SPEED * CHARGE_TIME, CHARGE_WINDUP + CHARGE_TIME * 0.4, {"width": 2.2})
 		t.set_yaw(atan2(dir.x, dir.z))
 	_charge_hit = false
 	_warn_label.visible = true
-	_play(anim_walk)
+	_play(anim_windup)
 	AudioMan.play("growl", 0.6, -1.0)
 
 ## The rush itself: he covers the ground fast and flattens whatever is in
@@ -134,6 +154,8 @@ func _run_charge(delta: float) -> void:
 				_charge_hit = true
 				if node.has_method("take_damage"):
 					node.take_damage(CHARGE_DAMAGE, global_position)
+					if core != null:
+						core.on_dealt_hit(node, CHARGE_DAMAGE)
 				HitEffects.burst(get_tree().current_scene,
 					node.global_position + Vector3(0, 1.0, 0))
 				break
@@ -174,6 +196,13 @@ func _on_player_died() -> void:
 	if dead:
 		return
 	hp = max_hp
+	_charge_timer = 0.0
+	_charge_windup = 0.0
+	cancel_windup()
+	if core != null:
+		core.reset_fight()
+	_state = "wander"
+	_attack_cd = 0.0
 	attack_damage = float(_fight_base["dmg"])
 	attack_cooldown = float(_fight_base["cd"])
 	chase_speed = float(_fight_base["chase"])
@@ -223,6 +252,12 @@ func _die() -> void:
 
 ## The rush counts as a blow about to land, for perfect dodges.
 func is_about_to_strike(who: Node3D = null) -> bool:
-	if _charge_timer > 0.0 and not _charge_hit:
-		return true
+	if _charge_windup > 0.0:
+		return false
+	if _charge_timer > 0.0:
+		if _charge_hit:
+			return false
+		# Only once the rush is nearly on them.
+		var victim := who if who != null else _nearest_victim()
+		return victim != null and global_position.distance_to(victim.global_position) < 5.0
 	return super.is_about_to_strike(who)

@@ -579,6 +579,28 @@ func _run() -> void:
 	bandit.set("_flee_timer", 0.0)
 	await _seconds(0.3)
 	_check(String(bandit.get("_state")) != "flee" and bandit.is_enraged(), "bandit regroups and comes back enraged")
+	var enraged_dmg := float(bandit.get("attack_damage"))
+	bandit.set("_enrage_timer", 0.01)
+	await _seconds(0.1)
+	_check(is_equal_approx(float(bandit.get("attack_damage")) * 1.3, enraged_dmg),
+		"the rage wears off back to the bandit's own damage")
+	var floored: Node3D = bandit_scene.instantiate()
+	floored.position = Vector3(-17, 0.1, 52)
+	current_scene.add_child(floored)
+	await _frames(2)
+	(floored.get("core") as Object).call("break_poise")
+	floored.take_damage(float(floored.get("max_hp")) * 0.7, player.global_position)
+	_check(String(floored.get("_state")) != "flee", "a broken bandit cannot run")
+	floored.queue_free()
+	var charger: Node3D = load("res://src/enemy/kael.tscn").instantiate()
+	charger.position = Vector3(-15, 0.1, 44)
+	current_scene.add_child(charger)
+	await _frames(2)
+	charger.call("_begin_charge", Vector3(0, 0, 1))
+	_check(float(charger.get("_charge_windup")) > 0.0 and float(charger.get("_charge_timer")) <= 0.0,
+		"Kael plants his feet before he charges")
+	_check(not bool(charger.call("is_about_to_strike", player)), "his wind-up is not yet a perfect-dodge moment")
+	charger.queue_free()
 	var husk_scene: PackedScene = load("res://src/enemy/drowned_husk.tscn")
 	# A husk left on its own sinks where it stands: only the southern shore
 	# has black water to wade back to, and its spawner is what says so.
@@ -1006,10 +1028,54 @@ func _combat_and_loot_tests(player: Node) -> void:
 	foe.call("take_damage", 1.0, p3.global_position, {"poise": 100.0})
 	_check(core.is_broken() and String(foe.get("_state")) == "stagger", "draining poise BREAKS the foe")
 	_check(is_equal_approx(core.modify_incoming(10.0, {}), 15.0), "a broken foe takes 50% more damage")
+	_check(is_equal_approx(core.modify_incoming(10.0, {"dot": true}), 10.0), "a burn gets no broken bonus")
 	_check(float(foe.get("hp")) < hp_before, "the breaking blow still hurts")
 	await _seconds(float(core.stagger_time) + 0.3)
 	_check(not core.is_broken() and is_equal_approx(float(core.poise), float(core.max_poise)),
 		"the foe gets up with its poise restored")
+
+	# A swing goes where its telegraph pointed: only the cone in front.
+	var foe_rig := foe.get("rig") as Node3D
+	var foe_spot := foe.global_position
+	foe.global_position = p3.global_position + facing * 1.2
+	var to_hero := p3.global_position - foe.global_position
+	foe_rig.rotation.y = atan2(to_hero.x, to_hero.z)
+	_check(bool(foe.call("_in_strike_zone", p3)), "a hero in front of a swing is in its reach")
+	foe_rig.rotation.y += PI
+	_check(not bool(foe.call("_in_strike_zone", p3)), "a hero behind a swing is out of it")
+	foe_rig.rotation.y -= PI
+	# The perfect-dodge window is the instant before impact, not the wind-up.
+	foe.set("_state", "windup")
+	foe.set("_windup_timer", 0.3)
+	_check(not bool(foe.call("is_about_to_strike", p3)), "a wind-up is too early for a perfect dodge")
+	foe.set("_state", "attack")
+	foe.set("_swing_age", 0.2)
+	_check(bool(foe.call("is_about_to_strike", p3)), "the blow's last instant is the perfect-dodge window")
+	foe.set("_swing_age", 0.0)
+	foe.set("_state", "chase")
+	foe.global_position = foe_spot
+	# Pulling a foe out of its swing takes the pending blow with it.
+	var tw := (foe as Node).create_tween()
+	tw.tween_interval(5.0)
+	foe.set("_swing_tw", tw)
+	foe.call("cancel_windup")
+	_check(not tw.is_valid(), "cancelling a swing drops the blow it had coming")
+
+	# A swift elite stays swift when the world rescales to the hero's level.
+	var plain: Node3D = load("res://src/enemy/skeleton.tscn").instantiate()
+	var swift: Node3D = load("res://src/enemy/skeleton.tscn").instantiate()
+	plain.position = Vector3(400, -50, 400)
+	swift.position = Vector3(402, -50, 400)
+	current_scene.add_child(plain)
+	current_scene.add_child(swift)
+	swift.call("scale_to_level", 1)
+	(swift.get("core") as Object).call("make_elite", "swift")
+	plain.call("scale_to_level", 6)
+	swift.call("scale_to_level", 6)
+	_check(is_equal_approx(float(swift.get("chase_speed")), float(plain.get("chase_speed")) * 1.4),
+		"a swift elite keeps its pace through a rescale")
+	plain.queue_free()
+	swift.queue_free()
 
 	core.stagger_timer = 0.0
 	var max_before := float(foe.get("max_hp"))
