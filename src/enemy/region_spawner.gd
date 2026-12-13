@@ -109,6 +109,22 @@ func _spawn(spec: Array) -> void:
 	foe.connect("died", _on_foe_died.bind(spec))
 	add_child(foe)
 	_live.append(foe)
+	_maybe_elite(foe)
+
+## Elite chance: rare at first, commoner as the hero grows.
+const ELITE_BASE := 0.07
+const ELITE_PER_LEVEL := 0.005
+const ELITE_MAX := 0.16
+
+func _maybe_elite(foe: Node) -> void:
+	var core: Variant = foe.get("core")
+	if core == null:
+		return
+	var chance := minf(ELITE_MAX, ELITE_BASE + ELITE_PER_LEVEL * float(_player_level()))
+	if _rng.randf() >= chance:
+		return
+	var keys := FoeCore.AFFIXES.keys()
+	core.call("make_elite", String(keys[_rng.randi() % keys.size()]))
 
 func _on_foe_died(foe: Variant, spec: Array) -> void:
 	if foe is Node:

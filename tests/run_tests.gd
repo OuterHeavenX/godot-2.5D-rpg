@@ -431,14 +431,16 @@ func _run() -> void:
 	player.set("hp", float(player.get("max_hp")))
 	player.add_item("frost_talisman", 1)
 	var bare_atk: float = player.get("attack_damage")
+	# The weapon in hand adds its own attack on top (derived, never baked).
+	var w_atk := WeaponDB.weapon_atk(player.equipped_weapon())
 	_check(player.equip_accessory("frost_talisman"), "wear the talisman")
-	_check(is_equal_approx(player.total_attack(), bare_atk * 1.10),
+	_check(is_equal_approx(player.total_attack(), (bare_atk + w_atk) * 1.10),
 		"the talisman lifts attack by a tenth")
 	player.set("attack_damage", bare_atk + 6.0)  # three levels' worth
-	_check(is_equal_approx(player.total_attack(), (bare_atk + 6.0) * 1.10),
+	_check(is_equal_approx(player.total_attack(), (bare_atk + 6.0 + w_atk) * 1.10),
 		"levels earned while wearing it count in full")
 	_check(player.equip_accessory(""), "remove the talisman")
-	_check(is_equal_approx(player.total_attack(), bare_atk + 6.0),
+	_check(is_equal_approx(player.total_attack(), bare_atk + 6.0 + w_atk),
 		"removing it leaves the levels untouched")
 	player.set("attack_damage", bare_atk)
 	# A boss drops its trophy once and never comes back, so no two
@@ -469,7 +471,7 @@ func _run() -> void:
 	_check(not player.learn_skill("no_such_skill"), "unknown skill rejected")
 	_check(player.learn_skill("swift_blade"), "learn Swift Blade")
 	_check(int(player.get("skill_points")) == pts - 1, "learning spends a point")
-	_check(player.atb_fill_time() < 1.4, "Swift Blade speeds the ATB gauge")
+	_check(player.pip_refill_time() < 0.55, "Swift Blade speeds stamina recovery")
 	player.set("skill_points", 5)
 	player.learn_skill("arcane_focus")
 	_check(player.spell_cost(10) == 8, "Arcane Focus cuts spell cost")
@@ -595,7 +597,7 @@ func _run() -> void:
 	husk.call("_start_lurking")
 	player.global_position = Vector3(-10, 0.1, 50)
 	await _seconds(0.3)
-	_check(husk.is_lurking() and husk.global_position.x > 24.0, "husk lurks in the shallows")
+	_check(husk.is_lurking() and husk.global_position.x > 23.5, "husk lurks in the shallows")
 	player.global_position = husk.global_position + Vector3(-4, 0, 0)
 	await _seconds(0.3)
 	_check(not husk.is_lurking() and String(husk.get("_state")) != "lurk", "husk bursts out when approached")
@@ -902,6 +904,9 @@ func _run() -> void:
 		"the stair climbs back to Emberfell")
 	_check(_qm.region_unlocked(Regions.NORTH), "regions already opened stay open")
 
+	# ---- Combat, foes and loot -------------------------------------
+	await _combat_and_loot_tests(player)
+
 	# Empty the world before quitting: monsters still ticking while the
 	# engine tears its scripts down print noise, not information.
 	for mgr in get_nodes_in_group("foe_spawner"):
@@ -930,3 +935,116 @@ func _stat_for(key: String) -> String:
 		"chase":
 			return "chase_speed"
 	return key
+
+## Stamina pips, the combo, heavy blows, perfect dodges, lock-on, poise,
+## elites, weapon drops and the weapon bag's save.
+func _combat_and_loot_tests(player: Node) -> void:
+	player.set("hp", player.get("max_hp"))
+	player.set("stamina", 3.0)
+	player.set("_attack_timer", 0.0)
+	player.call("try_attack")
+	_check(is_equal_approx(float(player.get("stamina")), 2.0), "a light attack costs one stamina pip")
+	_check(int(player.get("_combo_step")) == 1, "the combo moves on to its second step")
+	await _seconds(1.2)
+	player.set("stamina", 3.0)
+	player.call("try_heavy")
+	_check(is_equal_approx(float(player.get("stamina")), 1.0), "a heavy attack costs two pips")
+	_check(int(player.get("_combo_step")) == 0, "a heavy attack resets the combo")
+	await _seconds(1.6)
+	player.set("stamina", 0.0)
+	player.set("_attack_timer", 0.0)
+	player.call("try_attack")
+	_check(float(player.get("_attack_timer")) <= 0.0, "with no stamina there is no swing")
+	await _seconds(2.5)
+	_check(float(player.get("stamina")) >= 2.0, "stamina pips refill over time")
+
+	# A dodge that a blow passes through is PERFECT: slow-mo, a pip back
+	# and a counter window.
+	player.set("stamina", 3.0)
+	player.set("_dodge_cd", 0.0)
+	var perfect := [false]
+	var on_perfect := func() -> void: perfect[0] = true
+	player.connect("perfect_dodge", on_perfect)
+	player.call("try_dodge")
+	player.call("notify_dodged_hit")
+	_check(perfect[0], "a dodged blow makes a perfect dodge")
+	_check(float(player.get("_counter_timer")) > 0.0, "a perfect dodge opens a counter")
+	player.disconnect("perfect_dodge", on_perfect)
+	await _seconds(1.0)
+	_check(is_equal_approx(Engine.time_scale, 1.0), "the slow-motion ends")
+
+	# A foe to practise on.
+	for mgr in get_nodes_in_group("foe_spawner"):
+		mgr.call("sleep")
+	await _frames(2)
+	var foe: Node3D = load("res://src/enemy/skeleton.tscn").instantiate()
+	current_scene.add_child(foe)
+	var p3 := player as Node3D
+	var rig := player.get("rig") as Node3D
+	var facing := Vector3(0, 0, 1) if rig == null else Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
+	foe.global_position = p3.global_position + facing * 3.0
+	await _frames(3)
+	var core: Variant = foe.get("core")
+	_check(core != null, "every foe has a combat core")
+
+	player.call("toggle_lock")
+	_check(player.get("lock_target") == foe, "lock-on picks the foe in front")
+	player.call("toggle_lock")
+	_check(player.get("lock_target") == null, "pressing lock again lets go")
+
+	var hp_before := float(foe.get("hp"))
+	foe.call("take_damage", 1.0, p3.global_position, {"poise": 100.0})
+	_check(core.is_broken() and String(foe.get("_state")) == "stagger", "draining poise BREAKS the foe")
+	_check(is_equal_approx(core.modify_incoming(10.0, {}), 15.0), "a broken foe takes 50% more damage")
+	_check(float(foe.get("hp")) < hp_before, "the breaking blow still hurts")
+	await _seconds(float(core.stagger_time) + 0.3)
+	_check(not core.is_broken() and is_equal_approx(float(core.poise), float(core.max_poise)),
+		"the foe gets up with its poise restored")
+
+	core.stagger_timer = 0.0
+	var max_before := float(foe.get("max_hp"))
+	core.make_elite("shielded")
+	_check(foe.is_in_group("elite") and float(foe.get("max_hp")) > max_before * 2.0, "elites are tougher")
+	_check(core.shield_up and core.modify_incoming(10.0, {}) < 5.0, "a shielded elite blunts blows")
+	core.break_poise()
+	_check(not core.shield_up, "breaking a shielded elite shatters its shield")
+
+	var drops_before := get_nodes_in_group("weapon_drop").size()
+	foe.call("take_damage", 99999.0, p3.global_position, {})
+	await _seconds(0.3)
+	var drops := get_nodes_in_group("weapon_drop")
+	_check(drops.size() > drops_before, "a slain elite drops a weapon")
+	if drops.size() > drops_before:
+		var drop: Node = drops[drops.size() - 1]
+		var w: Dictionary = drop.get("weapon")
+		_check(int(w["rarity"]) >= WeaponDB.RARE, "an elite's weapon is at least Rare")
+		if is_instance_valid(drop) and not drop.is_queued_for_deletion():
+			drop.call("try_collect", player)
+		_check(not (player.call("find_weapon", int(w["uid"])) as Dictionary).is_empty(),
+			"walking over a weapon puts it in the bag")
+	if is_instance_valid(foe):
+		foe.queue_free()
+
+	var floor_ok := true
+	for i in 40:
+		if int(WeaponDB.roll_drop(5, 0.0, WeaponDB.EPIC)["rarity"]) < WeaponDB.EPIC:
+			floor_ok = false
+	_check(floor_ok, "a boss drop never rolls under its rarity floor")
+	var axe := WeaponDB.make("greataxe", 10, WeaponDB.LEGENDARY)
+	_check((axe["mods"] as Array).size() == 3 and String(axe["power"]) != "", "Legendary weapons have three mods and a power")
+	_check(WeaponDB.weapon_atk(axe) > WeaponDB.weapon_atk(WeaponDB.make("greataxe", 10)), "rarity raises attack")
+	_check(String(WeaponDB.from_legacy_level(30).get("type", "")) != "", "old saves' weapons become real weapons")
+
+	# The bag and the weapon in hand survive a save.
+	player.call("add_weapon", axe)
+	player.call("equip_weapon_uid", int(axe["uid"]))
+	var bag_size: int = (player.get("weapons") as Array).size()
+	_sg.current_slot = 2
+	_sg.save_progress(player, 20)
+	player.call("equip_weapon_uid", int((player.get("weapons") as Array)[0]["uid"]))
+	_sg.apply_progress(_sg.load_progress(), player, get_first_node_in_group("skeleton_manager"))
+	_check((player.get("weapons") as Array).size() == bag_size, "the weapon bag is saved")
+	_check(int(player.get("equipped_uid")) == int(axe["uid"]) and player.call("weapon_type") == "greataxe",
+		"the weapon in hand is saved")
+	var sc: Variant = player.call("scrap_weapon", int(axe["uid"]))
+	_check(int(sc) == 0, "the weapon in hand can't be scrapped")

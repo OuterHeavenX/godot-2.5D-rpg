@@ -5,7 +5,7 @@ class_name Skills
 
 const SKILLS := {
 	"swift_blade": {"name": "Swift Blade", "max_rank": 3,
-		"desc": "The ATB gauge fills 12% faster per rank."},
+		"desc": "Stamina pips refill 12% faster per rank."},
 	"long_step": {"name": "Long Step", "max_rank": 3,
 		"desc": "Dodge carries you 20% farther per rank."},
 	"twin_slash": {"name": "Twin Slash", "max_rank": 1,

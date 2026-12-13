@@ -6,6 +6,8 @@ extends Skeleton
 ## back with them, angrier than before.
 
 func _init() -> void:
+	special_move = "lunge"
+	display_name = "Bandit"
 	max_hp = 22.0
 	walk_speed = 3.2
 	chase_speed = 5.4
@@ -73,8 +75,8 @@ func _physics_process(delta: float) -> void:
 	_clamp_to_roam()
 	_keep_out_of_safe_ground()
 
-func take_damage(amount: float, from_pos: Vector3) -> void:
-	super.take_damage(amount, from_pos)
+func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
+	super.take_damage(amount, from_pos, info)
 	if dead or _fled_once or hp > max_hp * 0.35:
 		return
 	# Break off and run.

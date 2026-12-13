@@ -5,8 +5,13 @@ extends CharacterBody3D
 ## The player is a real 3D animated character (custom ninja built on the
 ## KayKit "Adventurers" rig, CC0).
 ##
-## ATB: the gauge fills in real time (~1.4s). Attacks and dodges spend it.
-## Skeletons telegraph their swings, so a well-timed dodge avoids damage.
+## Combat runs on stamina pips (three to start). A light attack or a dodge
+## spends one pip, a heavy attack two; pips refill a moment after you stop
+## spending. Light attacks chain into a three-hit combo whose shape depends
+## on the weapon type (daggers, sword, greatsword, greataxe). Dodging just
+## as a blow lands is a PERFECT dodge: time slows, a pip comes back and the
+## next swing is a guaranteed critical. Lock on (T / R3) to keep a foe
+## framed and every swing and spell aimed at it.
 
 @export var speed: float = 5.0
 @export var accel: float = 12.0
@@ -21,7 +26,16 @@ const ANIM_DEATH := "Death_A"
 
 const MAX_HP := 100.0
 const ATTACK_RANGE := 2.6
-const ATB_FILL_TIME := 1.4
+const MAX_PIPS := 3
+const PIP_TIME := 0.55        # seconds to refill one stamina pip
+const PIP_DELAY := 0.35       # pause after spending before refilling
+const PERFECT_WINDOW := 0.2   # dodge this close to a blow for PERFECT
+const COUNTER_TIME := 1.6     # how long a perfect dodge's counter lasts
+const LOCK_RANGE := 16.0
+const LOCK_BREAK := 22.0
+const WEAPON_BAG := 24
+const BASE_CRIT := 0.05
+const CRIT_MULT := 1.75
 const DODGE_IFRAMES := 0.4
 const DODGE_DISTANCE := 3.5
 const DODGE_TIME := 0.28
@@ -30,7 +44,11 @@ const XP_BASE := 100
 
 signal hp_changed(hp: float, max_hp: float)
 signal mp_changed(mp: float, max_mp: float)
-signal atb_changed(atb: float)
+signal atb_changed(atb: float) # stamina as a 0..1 fraction (older listeners)
+signal stamina_changed(stamina: float, max_stamina: int)
+signal weapons_changed()
+signal lock_changed(target: Node3D)
+signal perfect_dodge()
 signal sprint_changed(sprinting: bool)
 signal xp_changed(xp: int, xp_next: int, level: int)
 signal leveled_up(new_level: int)
@@ -51,12 +69,24 @@ var xp := 0
 var deaths := 0
 var play_time := 0.0
 var hp := MAX_HP
-var atb := 1.0
+var stamina := float(MAX_PIPS)
+var max_stamina := MAX_PIPS
+## Stamina as a 0..1 fraction; kept for older code and tests.
+var atb: float:
+	get:
+		return stamina / float(max_stamina)
+	set(v):
+		stamina = clampf(v, 0.0, 1.0) * float(max_stamina)
 var potions := 0
 var gold := 0
 var cape_level := 0
 var hood_level := 0
-var weapon_level := 0
+var weapon_level := 0 # legacy 60-tier ladder; only read when loading old saves
+# Weapon bag: WeaponDB dictionaries. The equipped one is found by uid.
+var weapons: Array = []
+var equipped_uid := 0
+# Lock-on target (a foe), or null.
+var lock_target: Node3D = null
 
 signal potions_changed(count: int)
 signal gold_changed(amount: int)
@@ -94,6 +124,21 @@ var _dodge_cd := 0.0
 var _dodge_dir := Vector3.ZERO
 var _iframes := 0.0
 var _chill_timer := 0.0 # Player chill: enemy ice slows movement.
+var _burn_timer := 0.0
+var _burn_dps := 0.0
+var _burn_tick := 0.0
+var _stamina_delay := 0.0
+var _combo_step := 0
+var _combo_window := 0.0
+var _swing := {}            # the swing in progress
+var _buffer := ""           # "light" / "heavy" / "dodge" pressed early
+var _buffer_t := 0.0
+var _counter_timer := 0.0   # after a perfect dodge: next swing crits
+var _dodge_started := 0.0   # seconds since the last dodge began
+var _perfect_used := false
+var _time_fx: Array = []    # [end_msec, time_scale]
+var _lock_ring: MeshInstance3D
+var _heavy_held := false
 var _step_dist := 0.0   # Distance walked since the last footstep sound.
 var _slash: MeshInstance3D
 
@@ -172,10 +217,13 @@ func use_item(id: String) -> bool:
 ## after. Applying the bonus here instead means taking a charm off
 ## always leaves exactly what was there without it.
 func total_attack() -> float:
+	var w := equipped_weapon()
+	var base := attack_damage + WeaponDB.weapon_atk(w)
+	var pct := 1.0 + WeaponDB.mod_value(w, "atk") / 100.0
 	if accessory == "":
-		return attack_damage
+		return base * pct
 	var info := ItemDB.get_item(accessory)
-	return (attack_damage + float(info.get("atk", 0.0))) * float(info.get("atk_mult", 1.0))
+	return (base + float(info.get("atk", 0.0))) * float(info.get("atk_mult", 1.0)) * pct
 
 ## Wear an accessory from the inventory (swapping out the current one).
 ## Max HP is a stored stat, so it is adjusted here; attack is derived by
@@ -238,8 +286,15 @@ func learn_skill(id: String) -> bool:
 	skills_changed.emit()
 	return true
 
+## Seconds to refill one stamina pip (Swift Blade and weapon mods speed it).
+func pip_refill_time() -> float:
+	var w := equipped_weapon()
+	var bonus := 1.0 + WeaponDB.mod_value(w, "stamina") / 100.0
+	return PIP_TIME / (1.0 + 0.12 * skill_rank("swift_blade")) / bonus
+
+## Older name: the time to refill the whole gauge.
 func atb_fill_time() -> float:
-	return ATB_FILL_TIME / (1.0 + 0.12 * skill_rank("swift_blade"))
+	return pip_refill_time() * float(max_stamina)
 
 func dodge_distance() -> float:
 	return DODGE_DISTANCE * (1.0 + 0.2 * skill_rank("long_step"))
@@ -255,6 +310,20 @@ func mp_regen_rate() -> float:
 
 func spell_cost(base: int) -> int:
 	return maxi(1, int(round(base * (1.0 - 0.2 * skill_rank("arcane_focus")))))
+
+## Weapon effects on any kill (bosses included).
+func on_foe_slain_by_weapon() -> void:
+	if dead:
+		return
+	var w := equipped_weapon()
+	var mana := WeaponDB.mod_value(w, "mana")
+	if mana > 0.0 and mp < max_mp:
+		mp = minf(max_mp, mp + mana)
+		mp_changed.emit(mp, max_mp)
+	if String(w.get("power", "")) == "bloodthirst":
+		_gain_stamina(1.0)
+		hp = minf(max_hp, hp + max_hp * 0.05)
+		hp_changed.emit(hp, max_hp)
 
 ## Called by foes when the party slays them.
 func on_foe_slain() -> void:
@@ -290,9 +359,25 @@ func _ready() -> void:
 		if prop != null:
 			prop.visible = false
 	_apply_two_tone()
+	ensure_weapon()
 	anim.play(ANIM_IDLE)
 
 func _process(delta: float) -> void:
+	_update_time_fx()
+	_update_lock(delta)
+	# Burning: health ticks away, no flinch.
+	if _burn_timer > 0.0 and not dead:
+		_burn_timer -= delta
+		_burn_tick -= delta
+		if _burn_tick <= 0.0:
+			_burn_tick = 0.5
+			var dmg := _burn_dps * 0.5 * damage_taken_multiplier()
+			hp -= dmg
+			hp_changed.emit(hp, max_hp)
+			HitEffects.damage_number(get_tree().current_scene, global_position + Vector3(0, 1.8, 0),
+				"-%d" % int(dmg), Color(1.0, 0.55, 0.15))
+			if hp <= 0.0:
+				_die()
 	# Total adventuring time (pauses with the game).
 	play_time += delta
 	# Mana regenerates over time.
@@ -372,16 +457,85 @@ func load_equipment(cape: int, hood: int, weapon: int = 0) -> void:
 	_update_equipment_colors()
 	equipment_changed.emit()
 
-## Equip a weapon level. Returns true if equipped.
-func equip_weapon(level: int) -> bool:
-	if level <= weapon_level or level > Equipment.MAX_LEVEL:
+# ---------------------------------------------------------------- weapons
+
+## The weapon in hand (a WeaponDB dictionary). Never empty once ready.
+func equipped_weapon() -> Dictionary:
+	for w in weapons:
+		if int(w.get("uid", -1)) == equipped_uid:
+			return w
+	return {} if weapons.is_empty() else weapons[0]
+
+func weapon_type() -> String:
+	return String(equipped_weapon().get("type", "daggers"))
+
+func find_weapon(uid: int) -> Dictionary:
+	for w in weapons:
+		if int(w.get("uid", -1)) == uid:
+			return w
+	return {}
+
+## Put a weapon in the bag. False when the bag is full.
+func add_weapon(w: Dictionary) -> bool:
+	if w.is_empty() or weapons.size() >= WEAPON_BAG:
 		return false
-	var old_bonus := Equipment.weapon_attack_bonus(weapon_level)
-	weapon_level = level
-	var new_bonus := Equipment.weapon_attack_bonus(weapon_level)
-	attack_damage += new_bonus - old_bonus
+	weapons.append(w)
+	if equipped_uid == 0 or find_weapon(equipped_uid).is_empty():
+		equipped_uid = int(w["uid"])
+		refresh_weapon_visual()
+	weapons_changed.emit()
+	return true
+
+func equip_weapon_uid(uid: int) -> bool:
+	if find_weapon(uid).is_empty():
+		return false
+	equipped_uid = uid
+	_combo_step = 0
+	refresh_weapon_visual()
+	equipment_changed.emit()
+	weapons_changed.emit()
+	return true
+
+## Break a weapon down for gold. The one in hand cannot be scrapped.
+func scrap_weapon(uid: int) -> int:
+	if uid == equipped_uid:
+		return 0
+	var w := find_weapon(uid)
+	if w.is_empty():
+		return 0
+	weapons.erase(w)
+	var value := WeaponDB.scrap_value(w)
+	add_gold(value)
+	weapons_changed.emit()
+	return value
+
+## Pay the smith to reroll a weapon's modifiers (keeps type, level, rarity).
+func reforge_weapon(uid: int) -> bool:
+	var w := find_weapon(uid)
+	if w.is_empty() or int(w.get("rarity", 0)) == WeaponDB.COMMON:
+		return false
+	if not spend_gold(WeaponDB.reforge_price(w)):
+		return false
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	WeaponDB.roll_mods(w, rng)
+	weapons_changed.emit()
 	equipment_changed.emit()
 	return true
+
+## Make sure the hero has something in hand (new game or an old save).
+func ensure_weapon() -> void:
+	if weapons.is_empty():
+		var w := WeaponDB.starter()
+		weapons.append(w)
+		equipped_uid = int(w["uid"])
+	elif find_weapon(equipped_uid).is_empty():
+		equipped_uid = int(weapons[0]["uid"])
+	refresh_weapon_visual()
+
+func refresh_weapon_visual() -> void:
+	if rig != null:
+		WeaponVisual.equip_on(rig, equipped_weapon())
 
 ## Below this the hero has left the world through a hole in the floor,
 ## and nothing below will ever stop the fall.
@@ -403,14 +557,29 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_iframes = maxf(0.0, _iframes - delta)
 	_chill_timer = maxf(0.0, _chill_timer - delta)
+	_counter_timer = maxf(0.0, _counter_timer - delta)
+	_dodge_started += delta
+	_buffer_t = maxf(0.0, _buffer_t - delta)
+	if _buffer_t <= 0.0:
+		_buffer = ""
+	if _attack_timer <= 0.0:
+		_combo_window = maxf(0.0, _combo_window - delta)
+		if _combo_window <= 0.0:
+			_combo_step = 0
 
-	# ATB gauge fills in real time; full bar = ready to act.
-	if atb < 1.0 and _attack_timer <= 0.0 and _dodge_timer <= 0.0:
-		atb = minf(1.0, atb + delta / atb_fill_time())
-		atb_changed.emit(atb)
+	# Stamina pips refill once you stop spending them.
+	if stamina < float(max_stamina) and _attack_timer <= 0.0 and _dodge_timer <= 0.0:
+		_stamina_delay -= delta
+		if _stamina_delay <= 0.0:
+			_gain_stamina(delta / pip_refill_time())
 
 	if Input.is_action_just_pressed("attack"):
 		try_attack()
+	if Input.is_action_just_pressed("heavy_attack"):
+		try_heavy()
+	if Input.is_action_just_pressed("lock_on"):
+		toggle_lock()
+	_run_buffer()
 	if Input.is_action_just_pressed("cast"):
 		cast_spell()
 	if Input.is_action_just_pressed("dodge"):
@@ -446,9 +615,17 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _dodge_dir.x * dash_speed
 		velocity.z = _dodge_dir.z * dash_speed
 	elif _attack_timer > 0.0:
-		# Attack lunge: drive forward through the swing.
-		velocity.x = _attack_dir.x * 7.0
-		velocity.z = _attack_dir.z * 7.0
+		# Attack lunge: drive forward through the active part of the swing,
+		# then plant the feet for the recovery.
+		var lunge := float(_swing.get("lunge", 7.0))
+		var elapsed := float(_swing.get("total", 0.4)) - _attack_timer
+		var windup := float(_swing.get("windup", 0.0))
+		if elapsed < windup:
+			lunge = 0.0
+		elif elapsed > windup + float(_swing.get("time", 0.4)) * 0.6:
+			lunge *= 0.15
+		velocity.x = _attack_dir.x * lunge
+		velocity.z = _attack_dir.z * lunge
 	elif direction != Vector3.ZERO and not busy:
 		var move_speed := speed * (SPRINT_MULT if sprinting else 1.0)
 		if _chill_timer > 0.0:
@@ -464,7 +641,7 @@ func _physics_process(delta: float) -> void:
 			velocity.x = move_toward(velocity.x, 0.0, accel * delta)
 			velocity.z = move_toward(velocity.z, 0.0, accel * delta)
 			anim.speed_scale = 1.0
-			_play(ANIM_IDLE)
+			_play(_idle_anim())
 
 	# Simple gravity for 2.5D grounding.
 	if not is_on_floor():
@@ -540,6 +717,9 @@ func emit_all_stats() -> void:
 	equipment_changed.emit()
 	items_changed.emit()
 	skills_changed.emit()
+	stamina_changed.emit(stamina, max_stamina)
+	weapons_changed.emit()
+	refresh_weapon_visual()
 
 func use_potion() -> bool:
 	if dead or potions <= 0 or hp >= max_hp:
@@ -562,46 +742,270 @@ func spend_gold(amount: int) -> bool:
 	gold_changed.emit(gold)
 	return true
 
-## ATB attack: needs a full gauge. Heavy horizontal slash with a lunge,
-## a white slash arc, and a hit-stop kick on connect.
-func try_attack() -> void:
-	if dead or atb < 1.0 or _attack_timer > 0.0 or _dodge_timer > 0.0 or _hit_timer > 0.0:
-		return
-	atb = 0.0
-	atb_changed.emit(atb)
-	_attack_timer = 0.38
-	_attack_dir = Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
-	_play(ANIM_ATTACK)
-	AudioMan.play("swing")
-	_spawn_slash()
-	var tw := create_tween()
-	tw.tween_interval(0.16)
-	tw.tween_callback(_deal_attack_hit.bind(1.0))
-	if skill_rank("twin_slash") > 0:
-		tw.tween_interval(0.14)
-		tw.tween_callback(_deal_attack_hit.bind(0.5))
+# ---------------------------------------------------------------- stamina
 
-func _deal_attack_hit(scale_dmg := 1.0) -> void:
+func _gain_stamina(amount: float) -> void:
+	var before := stamina
+	stamina = minf(float(max_stamina), stamina + amount)
+	if stamina != before:
+		stamina_changed.emit(stamina, max_stamina)
+		atb_changed.emit(atb)
+
+func _spend_stamina(amount: float) -> bool:
+	if stamina < amount - 0.001:
+		return false
+	stamina = maxf(0.0, stamina - amount)
+	_stamina_delay = PIP_DELAY
+	stamina_changed.emit(stamina, max_stamina)
+	atb_changed.emit(atb)
+	return true
+
+# ---------------------------------------------------------------- attacks
+
+## True while a swing is still in its active part (no new action yet).
+func _swing_locked() -> bool:
+	if _attack_timer <= 0.0:
+		return false
+	# The recovery after the blow can be cancelled into the next action.
+	return _attack_timer > float(_swing.get("cancel", 0.0))
+
+func _busy_for_action() -> bool:
+	return dead or _hit_timer > 0.0 or _dodge_timer > 0.0 or _swing_locked()
+
+## Remember a press made a moment too early, and act on it when allowed.
+func _queue(what: String) -> void:
+	_buffer = what
+	_buffer_t = 0.3
+
+func _run_buffer() -> void:
+	if _buffer == "" or _busy_for_action():
+		return
+	var what := _buffer
+	_buffer = ""
+	match what:
+		"light":
+			try_attack()
+		"heavy":
+			try_heavy()
+		"dodge":
+			try_dodge()
+
+## Light attack: the next step of the weapon's three-hit combo. Costs a pip.
+func try_attack() -> void:
+	if dead:
+		return
+	if _busy_for_action():
+		if _attack_timer > 0.0 or _dodge_timer > 0.0:
+			_queue("light")
+		return
+	if not _spend_stamina(1.0):
+		return
+	var t := WeaponDB.type_info(weapon_type())
+	var combo: Array = t["combo"]
+	var step := _combo_step % combo.size()
+	var c: Array = combo[step]
+	var finisher := step == combo.size() - 1
+	var swing := {
+		"kind": "light", "step": step, "finisher": finisher,
+		"mult": float(c[0]), "time": float(c[1]), "anim": String(c[2]), "lunge": float(c[3]),
+		"range": float(t["range"]), "arc": 360.0 if (finisher and weapon_type() == "greataxe") else float(t["arc"]),
+		"poise": float(t["poise"]) * (1.6 if finisher else 1.0),
+		"knockback": 7.0 if finisher else 2.5, "windup": 0.0, "hits": 1,
+	}
+	_combo_step = step + 1 if not finisher else 0
+	_start_swing(swing)
+
+## Heavy attack: a slower, harder blow that breaks guards. Costs two pips.
+## Against a BROKEN foe it is a FINISHER.
+func try_heavy() -> void:
+	if dead:
+		return
+	if _busy_for_action():
+		if _attack_timer > 0.0 or _dodge_timer > 0.0:
+			_queue("heavy")
+		return
+	if not _spend_stamina(2.0):
+		AudioMan.play("click", 0.8, -6.0)
+		return
+	var t := WeaponDB.type_info(weapon_type())
+	var h: Dictionary = t["heavy"]
+	var swing := {
+		"kind": "heavy", "step": 0, "finisher": true, "heavy_kind": String(h["kind"]),
+		"mult": float(h["mult"]), "time": float(h["time"]), "anim": String(h["anim"]),
+		"lunge": float(h["lunge"]), "range": float(h["range"]), "arc": float(h["arc"]),
+		"poise": float(t["poise"]) * float(h["poise"]), "knockback": 9.0,
+		"windup": float(h["windup"]), "hits": int(h.get("hits", 1)),
+	}
+	_combo_step = 0
+	_start_swing(swing)
+
+func _start_swing(swing: Dictionary) -> void:
+	var total: float = float(swing["windup"]) + float(swing["time"])
+	swing["total"] = total
+	# The recovery (last 35%) can be cancelled into the next action.
+	swing["cancel"] = float(swing["time"]) * 0.35
+	_swing = swing
+	_attack_timer = total
+	_combo_window = total + 0.45
+	_aim_swing(float(swing["range"]) + 1.6)
+	_attack_dir = Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
+	var heavy := String(swing["kind"]) == "heavy"
+	if heavy:
+		# Gather: a beat of stillness and a spark before the blow.
+		HitEffects.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(1.0, 0.85, 0.4))
+		AudioMan.play("dodge", 0.6, -6.0)
+	var tw := create_tween()
+	if float(swing["windup"]) > 0.0:
+		tw.tween_interval(float(swing["windup"]))
+	tw.tween_callback(_begin_blow.bind(swing))
+	var hits := int(swing["hits"])
+	var time := float(swing["time"])
+	for i in hits:
+		tw.tween_interval(time * (0.42 if i == 0 else 0.55 / float(hits)))
+		tw.tween_callback(_deal_attack_hit.bind(swing, 1.0, i))
+	if not heavy and skill_rank("twin_slash") > 0:
+		tw.tween_interval(0.1)
+		tw.tween_callback(_deal_attack_hit.bind(swing, 0.5, 99))
+	if bool(swing["finisher"]) and String(equipped_weapon().get("power", "")) == "echo":
+		tw.tween_interval(0.12)
+		tw.tween_callback(_deal_attack_hit.bind(swing, 0.6, 98))
+
+func _begin_blow(swing: Dictionary) -> void:
+	if dead:
+		return
+	_play_scaled(String(swing["anim"]), float(swing["time"]))
+	AudioMan.play("swing", 0.85 if String(swing["kind"]) == "heavy" else randf_range(0.95, 1.1))
+	var arc := float(swing["arc"])
+	_spawn_slash(arc, float(swing["range"]) * 0.75, String(swing["kind"]) == "heavy" or bool(swing["finisher"]))
+
+## Swing at whoever is locked on, or failing that whoever is nearest in
+## the direction you are pushing (or facing).
+func _aim_swing(reach: float) -> void:
+	if _lock_valid():
+		var d := lock_target.global_position.distance_to(global_position)
+		if d < reach + 3.0:
+			_face_now(lock_target.global_position - global_position)
+			return
+	var want := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
+	var input_dir := Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_up", "move_down"))
+	var joystick := get_tree().get_first_node_in_group("virtual_joystick")
+	if joystick != null:
+		input_dir += joystick.output
+	if input_dir.length() > 0.3:
+		want = Vector3(input_dir.x, 0, input_dir.y).normalized()
+	var best: Node3D = null
+	var best_d := reach
+	for node in get_tree().get_nodes_in_group("skeletons"):
+		var n := node as Node3D
+		if n == null or bool(n.get("dead")):
+			continue
+		var to := n.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d > best_d or d < 0.01:
+			continue
+		if to.normalized().dot(want) < 0.35: # within ~70 degrees
+			continue
+		best = n
+		best_d = d
+	if best != null:
+		_face_now(best.global_position - global_position)
+	else:
+		_face_now(want)
+
+func _face_now(dir: Vector3) -> void:
+	dir.y = 0.0
+	if dir.length() > 0.01:
+		rig.rotation.y = atan2(dir.x, dir.z)
+
+func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> void:
 	if dead:
 		return
 	var facing := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
+	var reach := float(swing["range"])
+	var half_arc := deg_to_rad(float(swing["arc"]) * 0.5)
+	var min_dot := cos(half_arc) if half_arc < PI else -2.0
+	var w := equipped_weapon()
+	var t := WeaponDB.type_info(weapon_type())
+	var heavy := String(swing["kind"]) == "heavy"
+	var extra := hit_index >= 98 # twin slash / echo: lighter follow-ups
 	var hit_any := false
+	var crit_any := false
+	var finisher_any := false
 	for node in get_tree().get_nodes_in_group("skeletons"):
-		if node == null or bool(node.get("dead")):
-			continue
-		if not node.has_method("take_damage"):
+		if node == null or bool(node.get("dead")) or not node.has_method("take_damage"):
 			continue
 		var to: Vector3 = node.global_position - global_position
 		to.y = 0.0
-		if to.length() > ATTACK_RANGE:
+		var size_bonus := 0.6 * maxf(0.0, (node as Node3D).scale.x - 1.0)
+		if to.length() > reach + size_bonus:
 			continue
-		if to.normalized().dot(facing) < 0.2:
+		if to.length() > 0.3 and to.normalized().dot(facing) < min_dot:
 			continue
-		node.take_damage(total_attack() * attack_multiplier() * scale_dmg, global_position)
+		var dmg := total_attack() * attack_multiplier() * float(swing["mult"]) * scale_dmg
+		var crit_chance := BASE_CRIT + float(t["crit"]) + WeaponDB.mod_value(w, "crit") / 100.0
+		var crit := _counter_timer > 0.0 or randf() < crit_chance
+		if crit:
+			dmg *= CRIT_MULT + WeaponDB.mod_value(w, "crit_dmg") / 100.0
+			crit_any = true
+		var broken_mult := 1.0
+		var core: Variant = node.get("core")
+		var target_broken := core != null and bool(core.call("is_broken"))
+		if target_broken and String(w.get("power", "")) == "executioner":
+			broken_mult *= 2.0
+		if target_broken and heavy and not extra:
+			broken_mult *= 2.0 # FINISHER
+			finisher_any = true
+			HitEffects.callout(get_tree().current_scene, (node as Node3D).global_position + Vector3(0, 3.0, 0),
+				"FINISHER", Color(1.0, 0.4, 0.2), 88)
+		var info := {
+			"poise": 0.0 if extra else float(swing["poise"]) * (1.0 + WeaponDB.mod_value(w, "poise") / 100.0) * (1.5 if _counter_timer > 0.0 else 1.0),
+			"knockback": 0.0 if extra else float(swing["knockback"]),
+			"crit": crit, "broken_mult": broken_mult,
+			"burn": WeaponDB.mod_value(w, "burn"), "frost": WeaponDB.mod_value(w, "frost"),
+		}
+		node.take_damage(dmg, global_position, info)
+		var ls := WeaponDB.mod_value(w, "lifesteal")
+		if ls > 0.0 and hp < max_hp:
+			hp = minf(max_hp, hp + dmg * ls / 100.0)
+			hp_changed.emit(hp, max_hp)
 		hit_any = true
-	if hit_any:
-		AudioMan.play("hit")
-		_hit_stop()
+	if not hit_any:
+		return
+	_counter_timer = 0.0
+	AudioMan.play("hit", 0.85 if heavy else 1.0)
+	if finisher_any:
+		_time_effect(0.15, 0.22)
+		HitEffects.shake(get_tree(), 0.6)
+	elif heavy:
+		_time_effect(0.04, 0.1)
+		HitEffects.shake(get_tree(), 0.35)
+	elif bool(swing["finisher"]) and not extra:
+		_time_effect(0.05, 0.08)
+		HitEffects.shake(get_tree(), 0.16)
+	elif not extra:
+		_time_effect(0.06, 0.05)
+		if crit_any:
+			HitEffects.shake(get_tree(), 0.1)
+
+## Time effects (hit-stop, slow motion): the slowest active one wins and
+## each ends on the real clock, whatever the game speed.
+func _time_effect(scale: float, seconds: float) -> void:
+	_time_fx.append([Time.get_ticks_msec() + int(seconds * 1000.0), scale])
+	_update_time_fx()
+
+func _update_time_fx() -> void:
+	if _time_fx.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	var slowest := 1.0
+	var keep: Array = []
+	for fx in _time_fx:
+		if int(fx[0]) > now:
+			keep.append(fx)
+			slowest = minf(slowest, float(fx[1]))
+	_time_fx = keep
+	Engine.time_scale = slowest
 
 ## Cast the currently selected spell. Returns false if it fizzles
 ## (not enough MP, dead, or spell locked).
@@ -622,6 +1026,9 @@ func cast_specific_spell(spell_id: String) -> bool:
 		return false
 	mp -= cost
 	mp_changed.emit(mp, max_mp)
+	# Locked on: spells fly at the target.
+	if _lock_valid():
+		_face_now(lock_target.global_position - global_position)
 	var facing := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
 	match String(info["kind"]):
 		"projectile":
@@ -654,42 +1061,38 @@ func select_spell(spell_id: String) -> void:
 	if is_spell_unlocked(spell_id):
 		selected_spell = spell_id
 
-## Brief freeze on connect — the classic fighting-game impact feel.
-func _hit_stop() -> void:
-	Engine.time_scale = 0.05
-	await get_tree().create_timer(0.06, true, false, true).timeout
-	Engine.time_scale = 1.0
-
-## White crescent slash arc that sweeps and fades.
-func _spawn_slash() -> void:
+## White crescent slash arc that sweeps and fades. Bigger and warmer for
+## finishers and heavy blows.
+func _spawn_slash(arc_deg := 100.0, radius := 1.6, big := false) -> void:
 	if _slash != null and is_instance_valid(_slash):
 		_slash.queue_free()
 	_slash = MeshInstance3D.new()
-	_slash.mesh = _build_slash_mesh()
+	_slash.mesh = _build_slash_mesh(arc_deg, maxf(1.4, radius))
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1, 1, 1, 0.9)
+	var col := WeaponDB.rarity_color(int(equipped_weapon().get("rarity", 0)))
+	mat.albedo_color = Color(1.0, 0.85, 0.5, 0.95) if big else Color(col.r, col.g, col.b, 0.85).lerp(Color(1, 1, 1, 0.9), 0.6)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_slash.material_override = mat
 	add_child(_slash)
 	_slash.position = Vector3(0, 1.1, 0)
-	_slash.rotation.y = rig.rotation.y - PI * 0.35
+	var sweep := deg_to_rad(minf(arc_deg, 140.0)) * 0.5
+	_slash.rotation.y = rig.rotation.y - sweep
 	var tw := _slash.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(_slash, "rotation:y", _slash.rotation.y + PI * 0.7, 0.18)
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.18)
+	tw.tween_property(_slash, "rotation:y", _slash.rotation.y + sweep * 2.0, 0.18)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.22 if big else 0.18)
 	tw.chain().tween_callback(_slash.queue_free)
 
-## A flat 100-degree crescent fan, 1.6m radius.
-static func _build_slash_mesh() -> ArrayMesh:
+## A flat crescent fan of the given arc and radius.
+static func _build_slash_mesh(arc_deg := 100.0, radius := 1.6) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var indices := PackedInt32Array()
-	var steps := 10
-	var radius := 1.6
-	var inner := 0.7
-	var arc := deg_to_rad(100.0)
+	var steps := maxi(10, int(arc_deg / 10.0))
+	var inner := radius * 0.45
+	var arc := deg_to_rad(minf(arc_deg, 359.0))
 	for i in range(steps + 1):
 		var a := -arc * 0.5 + arc * float(i) / float(steps)
 		var dir := Vector3(sin(a), 0, cos(a))
@@ -706,17 +1109,22 @@ static func _build_slash_mesh() -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
-## ATB dodge: quick dash with i-frames. Direction of movement, else facing.
+## Dodge: a quick dash with i-frames, one pip. Direction of movement, else
+## facing. Timed against an incoming blow it is a PERFECT dodge.
 func try_dodge() -> void:
-	if dead or _dodge_cd > 0.0 or _dodge_timer > 0.0 or _attack_timer > 0.0 or _hit_timer > 0.0:
+	if dead or _dodge_cd > 0.0 or _hit_timer > 0.0:
 		return
-	if atb < 1.0:
+	if _dodge_timer > 0.0 or _swing_locked():
+		_queue("dodge")
 		return
-	atb = 0.0
-	atb_changed.emit(atb)
-	_dodge_cd = 0.9
+	if not _spend_stamina(1.0):
+		return
+	_attack_timer = 0.0 # a dodge cancels a swing's recovery
+	_dodge_cd = 0.35
 	_dodge_timer = DODGE_TIME
 	_iframes = DODGE_IFRAMES
+	_dodge_started = 0.0
+	_perfect_used = false
 	AudioMan.play("dodge", 1.0, -4.0)
 	var input_dir := Vector2(
 		Input.get_axis("move_left", "move_right"),
@@ -730,19 +1138,167 @@ func try_dodge() -> void:
 		_dodge_dir = Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
 	rig.rotation.y = atan2(_dodge_dir.x, _dodge_dir.z)
 	_play(ANIM_DODGE)
+	if String(equipped_weapon().get("power", "")) == "frostwake":
+		_frostwake()
+	if _threat_imminent():
+		_perfect_dodge()
+
+## Is a blow about to land on the hero? Foes report it themselves.
+func _threat_imminent() -> bool:
+	for node in get_tree().get_nodes_in_group("skeletons"):
+		var n := node as Node3D
+		if n == null or bool(n.get("dead")) or not n.has_method("is_about_to_strike"):
+			continue
+		var reach := 4.5 * maxf(1.0, n.scale.x)
+		if n.global_position.distance_to(global_position) > reach + 3.0:
+			continue
+		if bool(n.call("is_about_to_strike", self)):
+			return true
+	return false
+
+## A hostile projectile passed through the hero during a dodge.
+func notify_dodged_hit() -> void:
+	if _iframes > 0.0 and _dodge_started <= PERFECT_WINDOW + 0.1 and not _perfect_used:
+		_perfect_dodge()
+
+func is_invulnerable() -> bool:
+	return _iframes > 0.0
+
+func _perfect_dodge() -> void:
+	if _perfect_used:
+		return
+	_perfect_used = true
+	_iframes = maxf(_iframes, 0.6)
+	_counter_timer = COUNTER_TIME
+	_gain_stamina(1.0)
+	_time_effect(0.3, 0.45)
+	HitEffects.callout(get_tree().current_scene, global_position + Vector3(0, 2.6, 0),
+		"PERFECT", Color(0.45, 0.95, 1.0), 84)
+	HitEffects.burst(get_parent(), global_position + Vector3(0, 1.0, 0), Color(0.45, 0.95, 1.0))
+	AudioMan.play("wisp", 1.6, -2.0)
+	perfect_dodge.emit()
+
+## Frostwake (legendary): dodging bursts frost around the hero.
+func _frostwake() -> void:
+	HitEffects.shockwave(get_tree().current_scene, global_position, 3.5, Color(0.5, 0.85, 1.0))
+	for node in get_tree().get_nodes_in_group("skeletons"):
+		var n := node as Node3D
+		if n != null and not bool(n.get("dead")) and n.global_position.distance_to(global_position) < 3.5:
+			if n.has_method("apply_slow"):
+				n.apply_slow(3.0)
+
+## Set the hero burning (elite foes): damage over time, no flinch.
+func apply_burn(seconds: float, dps: float) -> void:
+	if dead:
+		return
+	_burn_timer = maxf(_burn_timer, seconds)
+	_burn_dps = maxf(_burn_dps, dps)
+
+# ---------------------------------------------------------------- lock-on
+
+func _lock_valid() -> bool:
+	return lock_target != null and is_instance_valid(lock_target) and not bool(lock_target.get("dead"))
+
+## Lock onto the best foe in front of the hero, or let go.
+func toggle_lock() -> void:
+	if _lock_valid():
+		set_lock(null)
+		return
+	set_lock(_best_lock_candidate(LOCK_RANGE, null))
+	if lock_target == null:
+		AudioMan.play("click", 0.8, -6.0)
+
+func _best_lock_candidate(max_range: float, exclude: Node3D) -> Node3D:
+	var facing := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
+	var best: Node3D = null
+	var best_score := INF
+	for node in get_tree().get_nodes_in_group("skeletons"):
+		var n := node as Node3D
+		if n == null or n == exclude or bool(n.get("dead")):
+			continue
+		if not n.is_visible_in_tree():
+			continue
+		var to := n.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d > max_range:
+			continue
+		var score := d - 4.0 * (to.normalized().dot(facing) if d > 0.01 else 1.0)
+		if n.is_in_group("boss"):
+			score -= 6.0
+		if score < best_score:
+			best_score = score
+			best = n
+	return best
+
+func set_lock(t: Node3D) -> void:
+	lock_target = t
+	if _lock_ring == null:
+		_lock_ring = MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.9
+		torus.outer_radius = 1.05
+		torus.rings = 28
+		torus.ring_segments = 4
+		_lock_ring.mesh = torus
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.0, 0.3, 0.2, 0.85)
+		mat.no_depth_test = true
+		mat.render_priority = 5
+		_lock_ring.material_override = mat
+		_lock_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_lock_ring.top_level = true
+		add_child(_lock_ring)
+	_lock_ring.visible = t != null
+	if t != null:
+		AudioMan.play("click", 1.4, -6.0)
+	lock_changed.emit(t)
+
+func _update_lock(delta: float) -> void:
+	if lock_target == null:
+		return
+	if not _lock_valid() or dead:
+		# Target fell: hop to the next foe close by, if any.
+		var next: Node3D = null
+		if not dead:
+			next = _best_lock_candidate(10.0, lock_target if is_instance_valid(lock_target) else null)
+		set_lock(next)
+		return
+	if lock_target.global_position.distance_to(global_position) > LOCK_BREAK:
+		set_lock(null)
+		return
+	if _lock_ring != null:
+		var s := maxf(0.8, lock_target.scale.x)
+		_lock_ring.global_position = lock_target.global_position + Vector3(0, 0.12, 0)
+		_lock_ring.rotation.y += delta * 2.0
+		var pulse := 1.0 + 0.08 * sin(Time.get_ticks_msec() * 0.008)
+		_lock_ring.scale = Vector3(s * pulse, 0.25, s * pulse)
+
+# ---------------------------------------------------------------- hurt
 
 func take_damage(amount: float, from_pos: Vector3) -> void:
-	if dead or _iframes > 0.0:
+	if dead:
+		return
+	if _iframes > 0.0:
+		# Caught by the i-frames right at the start of a dodge: PERFECT.
+		if _dodge_started <= PERFECT_WINDOW and not _perfect_used:
+			_perfect_dodge()
 		return
 	amount *= damage_taken_multiplier()
 	hp -= amount
 	hp_changed.emit(hp, max_hp)
 	AudioMan.play("hit", 0.7, -2.0)
+	HitEffects.shake(get_tree(), clampf(amount / maxf(1.0, max_hp) * 2.2, 0.12, 0.5))
 	# Red damage number above the player.
 	HitEffects.damage_number(get_tree().current_scene, global_position + Vector3(0, 1.8, 0), "-%d" % int(amount), Color(1.0, 0.3, 0.25))
 	if hp <= 0.0:
 		_die()
 	else:
+		# A blow knocks you out of a swing.
+		_attack_timer = 0.0
+		_combo_step = 0
 		_hit_timer = 0.35
 		_play(ANIM_HIT)
 		var away: Vector3 = global_position - from_pos
@@ -751,10 +1307,19 @@ func take_damage(amount: float, from_pos: Vector3) -> void:
 			velocity = away.normalized() * 6.0
 
 func _die() -> void:
+	if dead:
+		return
 	dead = true
 	deaths += 1
 	hp = 0.0
-	atb = 0.0
+	stamina = 0.0
+	_burn_timer = 0.0
+	_attack_timer = 0.0
+	_combo_step = 0
+	_buffer = ""
+	_time_fx.clear()
+	Engine.time_scale = 1.0
+	set_lock(null)
 	velocity = Vector3.ZERO
 	if sprinting:
 		toggle_sprint()
@@ -794,7 +1359,9 @@ func _respawn() -> void:
 	PartyMan.teleport_with(RESPAWN_POS)
 	hp = max_hp
 	mp = max_mp
-	atb = 1.0
+	stamina = float(max_stamina)
+	_burn_timer = 0.0
+	_counter_timer = 0.0
 	_attack_timer = 0.0
 	_hit_timer = 0.0
 	_dodge_timer = 0.0
@@ -804,9 +1371,27 @@ func _respawn() -> void:
 	hp_changed.emit(hp, max_hp)
 	mp_changed.emit(mp, max_mp)
 	atb_changed.emit(atb)
-	_play(ANIM_IDLE)
+	stamina_changed.emit(stamina, max_stamina)
+	_play(_idle_anim())
 
 func _play(clip: StringName) -> void:
 	if anim.current_animation != clip:
 		anim.speed_scale = 1.45 if (clip == ANIM_WALK and sprinting) else 1.0
-		anim.play(clip)
+		anim.play(clip, 0.12)
+
+## Play an attack clip so its strike lands inside `seconds`.
+func _play_scaled(clip: String, seconds: float) -> void:
+	if not anim.has_animation(clip):
+		clip = ANIM_ATTACK
+	var length := anim.get_animation(clip).length
+	anim.play(clip)
+	# KayKit swings connect a little under halfway through the clip.
+	anim.speed_scale = clampf(length * 0.45 / maxf(0.05, seconds * 0.42), 0.8, 3.5)
+	anim.seek(0.0, true)
+
+## Two-handed weapons stand in a two-handed guard.
+func _idle_anim() -> String:
+	var t := weapon_type()
+	if (t == "greatsword" or t == "greataxe") and anim.has_animation("2H_Melee_Idle"):
+		return "2H_Melee_Idle"
+	return ANIM_IDLE

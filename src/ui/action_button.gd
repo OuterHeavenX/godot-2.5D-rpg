@@ -11,7 +11,7 @@ signal triggered
 @export var ring_color: Color = Color(0.35, 0.9, 1.0)
 @export var icon_color: Color = Color(0.92, 0.96, 1.0)
 
-var ready_dim := false   # dimmed while ATB is filling (attack button)
+var ready_dim := false   # dimmed while stamina is short (attack buttons)
 var active_glow := false # bright toggle state (sprint button)
 
 var _pressed := false
@@ -99,6 +99,10 @@ func _draw() -> void:
 			_draw_spark(c, s, ic)
 		"flask":
 			_draw_flask(c, s, ic)
+		"heavy":
+			_draw_heavy(c, s, ic)
+		"target":
+			_draw_target(c, s, ic)
 
 ## Diagonal sword: blade, guard, grip, pommel.
 func _draw_sword(c: Vector2, s: float, col: Color) -> void:
@@ -177,3 +181,24 @@ func _draw_spark(c: Vector2, s: float, col: Color) -> void:
 		var r := s if i % 2 == 0 else s * 0.32
 		pts.append(c + Vector2(cos(ang), sin(ang)) * r)
 	draw_colored_polygon(pts, col)
+
+## Two crossed blades: heavy attack.
+func _draw_heavy(c: Vector2, s: float, col: Color) -> void:
+	_draw_sword(c + Vector2(-s * 0.12, 0), s * 0.95, col)
+	var dir := Vector2(-0.7, -0.7).normalized()
+	var perp := Vector2(-dir.y, dir.x)
+	var tip := c + dir * s
+	var base := c - dir * s * 0.25
+	draw_colored_polygon([tip, base + perp * s * 0.18, base - perp * s * 0.18], col)
+	var guard_c := c - dir * s * 0.45
+	draw_line(guard_c + perp * s * 0.42, guard_c - perp * s * 0.42, col, s * 0.16, true)
+	draw_line(guard_c, c - dir * s * 0.85, col.darkened(0.15), s * 0.14, true)
+
+## Crosshair ring: lock on.
+func _draw_target(c: Vector2, s: float, col: Color) -> void:
+	var w := s * 0.14
+	draw_arc(c, s * 0.62, 0.0, TAU, 32, col, w, true)
+	for i in 4:
+		var d := Vector2.RIGHT.rotated(PI * 0.5 * float(i))
+		draw_line(c + d * s * 0.35, c + d * s * 0.95, col, w, true)
+	draw_circle(c, s * 0.12, col)

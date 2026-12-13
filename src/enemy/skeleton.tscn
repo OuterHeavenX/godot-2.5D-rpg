@@ -9,6 +9,7 @@ height = 1.6
 
 [node name="Skeleton" type="CharacterBody3D"]
 script = ExtResource("1_skel")
+special_move = "lunge"
 
 [node name="SkeletonRig" parent="." instance=ExtResource("2_glb")]
 

@@ -9,15 +9,21 @@ var chill_duration := 3.0
 var max_distance := 24.0
 var _traveled := 0.0
 var _dead := false
+var _passed := false
+var color := Color(0.55, 0.85, 1.0)
 
-static func create(from_pos: Vector3, direction: Vector3, damage: float, chill: float) -> IceShard:
+## Also the generic hostile bolt: crypt shades, wisps and lanterns fire it
+## in their own colour, with no chill.
+static func create(from_pos: Vector3, direction: Vector3, damage: float, chill: float,
+		tint := Color(0.55, 0.85, 1.0), speed := 11.0, height := 1.6) -> IceShard:
 	var p := IceShard.new()
 	p.damage = damage
 	p.chill_duration = chill
-	p.velocity = direction.normalized() * 11.0
-	p.position = from_pos + Vector3(0, 1.6, 0) + direction.normalized() * 1.0
-	# Visual: jagged ice shard + cold light.
-	var color := Color(0.55, 0.85, 1.0)
+	p.color = tint
+	p.velocity = direction.normalized() * speed
+	p.position = from_pos + Vector3(0, height, 0) + direction.normalized() * 1.0
+	# Visual: jagged shard + glow.
+	var color := tint
 	var mesh_inst := MeshInstance3D.new()
 	var shard := CylinderMesh.new()
 	shard.top_radius = 0.0
@@ -50,8 +56,14 @@ func _physics_process(delta: float) -> void:
 	if player != null and not bool(player.get("dead")):
 		var to: Vector3 = player.global_position + Vector3(0, 1.0, 0) - global_position
 		if to.length() < 1.1 and player.has_method("take_damage"):
-			_impact(player)
-			return
+			# A dodge carries the hero clean through it.
+			if player.has_method("is_invulnerable") and player.is_invulnerable():
+				if not _passed and player.has_method("notify_dodged_hit"):
+					_passed = true
+					player.notify_dodged_hit()
+			else:
+				_impact(player)
+				return
 	if _traveled >= max_distance or position.y < -1.0:
 		_fizzle()
 
@@ -60,10 +72,10 @@ func _impact(player: Node) -> void:
 		return
 	_dead = true
 	player.take_damage(damage, global_position)
-	if player.has_method("apply_chill"):
+	if chill_duration > 0.0 and player.has_method("apply_chill"):
 		player.apply_chill(chill_duration)
 	var HitFx := preload("res://src/fx/hit_effects.gd")
-	HitFx.burst(get_parent(), global_position, Color(0.55, 0.85, 1.0))
+	HitFx.burst(get_parent(), global_position, color)
 	AudioMan.play("hit", 0.9, 2.0)
 	queue_free()
 
@@ -72,5 +84,5 @@ func _fizzle() -> void:
 		return
 	_dead = true
 	var HitFx := preload("res://src/fx/hit_effects.gd")
-	HitFx.burst(get_parent(), global_position, Color(0.55, 0.85, 1.0))
+	HitFx.burst(get_parent(), global_position, color)
 	queue_free()

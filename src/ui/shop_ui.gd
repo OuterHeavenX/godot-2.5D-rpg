@@ -127,8 +127,10 @@ func _refresh_items() -> void:
 			display_name = Equipment.cape_name(item["cape_level"])
 		elif item["name"] == "HoodUp" and item.has("hood_level"):
 			display_name = Equipment.hood_name(item["hood_level"])
-		elif item["name"] == "WeaponUp" and item.has("weapon_level"):
-			display_name = Equipment.weapon_name(item["weapon_level"])
+		elif item.has("weapon_type"):
+			display_name = "Buy: " + String(WeaponDB.type_info(String(item["weapon_type"]))["name"])
+		elif item.has("reforge"):
+			display_name = "Reforge: " + String(_player.find_weapon(int(item["reforge"])).get("name", "weapon"))
 		elif item.has("craft"):
 			display_name = "Forge: " + ItemDB.item_name(String(item["craft"]))
 		elif item.has("gear"):
@@ -141,7 +143,7 @@ func _refresh_items() -> void:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_label)
 		var buy_btn := Button.new()
-		buy_btn.text = "SELL" if item.has("sell") else ("FORGE" if (item.has("craft") or item.has("gear")) else "BUY")
+		buy_btn.text = "SELL" if item.has("sell") else ("FORGE" if (item.has("craft") or item.has("gear") or item.has("reforge")) else "BUY")
 		buy_btn.custom_minimum_size = Vector2(100, 50)
 		buy_btn.add_theme_font_size_override("font_size", 24)
 		# Disable if can't afford or don't meet the level requirement.
@@ -273,17 +275,26 @@ func _refresh_blacksmith_inventory() -> void:
 		return
 	var items := []
 	if _player != null:
-		var weapon_lvl: int = _player.get("weapon_level")
-		if weapon_lvl < Equipment.MAX_LEVEL:
-			var next_weapon := weapon_lvl + 1
-			var req := Equipment.required_player_level(next_weapon)
-			var req_text := " (Requires Lv.%d)" % req if req > 0 else ""
+		# Plain weapons of every type at the hero's level. Better ones —
+		# with modifiers — only come from the field.
+		var lvl := int(_player.get("level"))
+		for t in WeaponDB.TYPE_ORDER:
+			var sample := WeaponDB.make(String(t), lvl, WeaponDB.COMMON)
 			items.append({
-				"name": "WeaponUp",
-				"price": Equipment.weapon_upgrade_price(weapon_lvl),
-				"desc": "+%.1f ATK%s" % [Equipment.weapon_attack_bonus(next_weapon), req_text],
-				"weapon_level": next_weapon,
-				"req_level": req,
+				"name": "BuyWeapon",
+				"weapon_type": String(t),
+				"ilvl": lvl,
+				"price": WeaponDB.shop_price(lvl),
+				"desc": "Common, item level %d (+%d ATK). %s" % [lvl, int(round(WeaponDB.weapon_atk(sample))),
+					String(WeaponDB.type_info(String(t))["desc"])],
+			})
+		var held: Dictionary = _player.equipped_weapon()
+		if int(held.get("rarity", 0)) > WeaponDB.COMMON:
+			items.append({
+				"name": "Reforge",
+				"reforge": int(held["uid"]),
+				"price": WeaponDB.reforge_price(held),
+				"desc": "Reroll the modifiers on the weapon in your hand. Its rarity and level stay.",
 			})
 	for cid in PartyMan.recruited:
 		if PartyMan.gear_level(String(cid)) >= PartyMan.GEAR_MAX:
@@ -353,6 +364,30 @@ func _on_buy_pressed(item: Dictionary) -> void:
 		_refresh_blacksmith_inventory()
 		_refresh_items()
 		return
+	if item.has("reforge"):
+		if _player.reforge_weapon(int(item["reforge"])):
+			AudioMan.play("levelup", 1.4, -8.0)
+			_say("There. Try the balance of it now.")
+		else:
+			AudioMan.play("click", 0.8, -4.0)
+		_refresh_blacksmith_inventory()
+		_refresh_items()
+		return
+	if item.has("weapon_type"):
+		if _player.get("weapons").size() >= _player.WEAPON_BAG:
+			_say("Your pack is full of blades already. Scrap one first.")
+			AudioMan.play("click", 0.8, -4.0)
+			return
+		if not _player.spend_gold(int(item["price"])):
+			return
+		var w := WeaponDB.make(String(item["weapon_type"]), int(item["ilvl"]), WeaponDB.COMMON)
+		_player.add_weapon(w)
+		_player.equip_weapon_uid(int(w["uid"]))
+		AudioMan.play("potion", 1.0, 0.0)
+		_say("Fresh from the anvil. It's in your hand.")
+		_refresh_blacksmith_inventory()
+		_refresh_items()
+		return
 	if item.has("craft"):
 		if _player.craft(String(item["craft"])):
 			AudioMan.play("levelup", 1.4, -8.0)
@@ -401,9 +436,6 @@ func _on_buy_pressed(item: Dictionary) -> void:
 	elif item["name"] == "HoodUp" and item.has("hood_level"):
 		if _player.has_method("equip_hood"):
 			_player.equip_hood(item["hood_level"])
-	elif item["name"] == "WeaponUp" and item.has("weapon_level"):
-		if _player.has_method("equip_weapon"):
-			_player.equip_weapon(item["weapon_level"])
 	AudioMan.play("potion", 1.0, 0.0)
 	# Rebuild inventories (upgrades show next level after purchase).
 	_refresh_merchant_inventory()

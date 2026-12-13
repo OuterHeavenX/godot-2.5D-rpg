@@ -5,7 +5,7 @@ class_name SaveGame
 
 const SLOTS := 3
 ## Bumped when the shape of a saved field changes; see load_progress().
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const SETTINGS_PATH := "user://settings.cfg"
 const LEGACY_PATH := "user://savegame.cfg"
 # Kept for old callers; points at the legacy file (settings fallback).
@@ -97,6 +97,8 @@ static func save_progress(player: Node, kills: int, slot := current_slot) -> voi
 	cfg.set_value("progress", "cape_level", player.get("cape_level"))
 	cfg.set_value("progress", "hood_level", player.get("hood_level"))
 	cfg.set_value("progress", "weapon_level", player.get("weapon_level"))
+	cfg.set_value("progress", "weapons", player.get("weapons"))
+	cfg.set_value("progress", "equipped_uid", player.get("equipped_uid"))
 	cfg.set_value("progress", "play_time", player.get("play_time"))
 	# Never save a position inside a building: interiors live off-map and
 	# the door state isn't saved, so a load there would trap the player.
@@ -193,6 +195,15 @@ static func load_progress(slot := current_slot) -> Dictionary:
 	d["kills_by_region"] = cfg.get_value("progress", "kills_by_region", {})
 	d["skill_points"] = cfg.get_value("progress", "skill_points", 0)
 	d["party"] = cfg.get_value("progress", "party", {})
+	d["weapons"] = cfg.get_value("progress", "weapons", null)
+	d["equipped_uid"] = int(cfg.get_value("progress", "equipped_uid", 0))
+	var version := int(cfg.get_value("progress", "save_version", 1))
+	# Before version 3 the blacksmith's 60-tier weapon ladder was baked
+	# into attack. Take it back out; the weapon itself comes back as a
+	# real weapon of about the same strength (see apply_progress).
+	if version < 3 and d["attack"] != null and d["weapon_level"] != null:
+		d["attack"] = float(d["attack"]) - Equipment.weapon_attack_bonus(int(d["weapon_level"]))
+		d["legacy_weapon"] = int(d["weapon_level"])
 	# Version 1 stored attack with the worn accessory multiplied in. Take
 	# it back out, or the charm's bonus is counted a second time every
 	# time the stat is read.
@@ -242,6 +253,23 @@ static func apply_progress(d: Dictionary, player: Node, mgr: Node) -> void:
 			int(d["hood_level"]) if d["hood_level"] != null else 0,
 			int(d["weapon_level"]) if d["weapon_level"] != null else 0
 		)
+	# Weapons: the bag as saved, or an old save's ladder weapon turned into
+	# a real one.
+	var bag: Array = []
+	if d.get("weapons") is Array:
+		for w in d["weapons"]:
+			if w is Dictionary and w.has("type") and w.has("uid"):
+				bag.append(w)
+	if bag.is_empty():
+		bag.append(WeaponDB.starter())
+		if int(d.get("legacy_weapon", 0)) > 0:
+			var lw := WeaponDB.from_legacy_level(int(d["legacy_weapon"]))
+			bag.append(lw)
+			d["equipped_uid"] = int(lw["uid"])
+	player.set("weapons", bag)
+	player.set("equipped_uid", int(d.get("equipped_uid", 0)))
+	if player.has_method("ensure_weapon"):
+		player.ensure_weapon()
 	player.set("play_time", float(d["play_time"]) if d["play_time"] != null else 0.0)
 	var pos: Vector3 = d["pos"]
 	# Interiors are built far off the map at x>400; a save that landed in

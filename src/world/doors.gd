@@ -335,7 +335,9 @@ func _snap_camera() -> void:
 	# Snap the follow camera to the player instantly so it doesn't
 	# lerp across the void between the village and the interiors.
 	var rig := get_tree().current_scene.get_node_or_null("CameraRig")
-	if rig != null:
+	if rig != null and rig.has_method("snap"):
+		rig.snap()
+	elif rig != null:
 		var offset: Vector3 = rig.get("camera_offset")
 		rig.global_position = _player.global_position + offset
 

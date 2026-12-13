@@ -22,6 +22,11 @@ var _arm_r: Node3D
 var _torso: MeshInstance3D
 var _head: MeshInstance3D
 
+func _init() -> void:
+	display_name = "Morvain"
+	phase_marks = [0.5]
+	windup_shape = "circle"
+
 func _ready() -> void:
 	max_hp = 600.0
 	attack_damage = 30.0

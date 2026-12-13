@@ -64,13 +64,20 @@ repopulates it. Kill counts and quest progress carry across regardless.
 
 ## Systems
 
-- **Combat** — real-time ATB melee with dodge i-frames, knockback, damage numbers, and hit effects. Enemies telegraph swings with a red `!`.
+- **Combat** — real-time action combat on three **stamina pips** (attack 1, dodge 1, heavy 2; they refill after a short pause). Each weapon type has a three-hit **combo** and its own **heavy** attack. Hit-stop, screen shake, crits, an input buffer and a cancel window keep it responsive; light swings soft-aim at the nearest foe in front.
+- **Perfect dodge** — dodge just as a blow or projectile lands for slow motion, a pip back and a **counter** window (the next swing is a guaranteed crit).
+- **Lock-on** — T / R3 / the target button locks onto the best foe in front (bosses first); spells aim at the locked foe, the camera frames both, and the lock hops to the next foe when the target falls.
+- **Poise and BREAK** — every blow chips a foe's poise. Empty it and the foe is **BROKEN**: staggered, taking 50% more damage, and a heavy attack becomes a double-damage **FINISHER**. Bosses have deep poise bars shown under their health.
+- **Telegraphs** — enemy swings, lunges, slams and bolts paint the ground (cone, line or circle) before they land. Each breed has its own special move.
+- **Elites** — wild foes are sometimes Burning, Vampiric, Frozen, Swift or Shielded: tougher, with an aura and nameplate, and they always drop a Rare-or-better weapon.
+- **Boss bars** — a title card the first time a guardian engages, a health bar with a damage trail, phase ticks, a poise bar and its epithet. The same bar tracks the locked foe outside boss fights.
 - **Magic** — Fireball, Heal, Frost Bolt (chills enemies), and Glacial Spike (quest reward from the Frozen Heart). Blue MP bar, regenerates over time. Morvain's ice shards chill the player, slowing movement.
 - **Party** — Mira (ranged, mends the hero), Bram (melee) and Ilsa (the Warden of Ashfall, who holds the line) join through quests; two travel at a time, so the third is a choice. Companions follow in formation, fight, get knocked out and recover; enemies fight the whole party. They banter as you walk, take FOLLOW / STAY / ATTACK orders (V key or the PARTY tab), and the blacksmith forges better gear for them.
 - **Quests** — a five-chapter main story, one per region (Vorgath → Morvain → Kael → Gholl → the Hollow Crown), plus side quests. Golden `!` / `?` markers, HUD objective tracker, QUESTS menu tab, persistent quest states. A story card plays when the game opens, again each time a guardian falls and the next region unseals, and once more at the end.
-- **Shops** — market merchant (potions, capes, hoods), blacksmith (60 weapon tiers), tavern inns (Rest + Ale), Wren's Wares in Grimholt.
-- **Progression** — 60 cape/hood color tiers and 60 weapon tiers with level gates, sold for gold. Level-ups grant HP, MP, attack, a full heal and a skill point. Wild foes scale with your level; dying costs a tenth of your gold.
-- **Skills** — eight skills on the SKILLS tab, up to three ranks each: Swift Blade (faster ATB), Long Step (longer dodge), Twin Slash (second cut), Keen Edge (+attack), Iron Skin (less damage taken), Deep Well (mana regen), Arcane Focus (cheaper spells), Second Wind (heal on kill).
+- **Weapons and loot** — four weapon types (Twin Daggers, Sword, Greatsword, Greataxe), each with its own reach, arc, speed, poise damage, combo and heavy attack (dash, cleave, spin, whirl). Weapons drop in five rarities — Common, Uncommon, Rare, Epic, Legendary — with rolled modifiers (attack, crit, crit damage, lifesteal, burn, frost, poise, stamina, mana); Legendaries also carry a power (Frostwake, Bloodthirst, Executioner, Echo). Drops show as a rarity-coloured beam; the ARMS tab holds a 24-slot bag with comparisons, equip and scrap. Old saves turn their blacksmith weapon into a real weapon of the same strength.
+- **Shops** — market merchant (potions, capes, hoods), blacksmith (a plain weapon of each type at your level, plus reforging a weapon's modifiers), tavern inns (Rest + Ale), Wren's Wares in Grimholt.
+- **Progression** — 60 cape/hood color tiers with level gates, sold for gold. Level-ups grant HP, MP, attack, a full heal and a skill point. Wild foes scale with your level; dying costs a tenth of your gold.
+- **Skills** — eight skills on the SKILLS tab, up to three ranks each: Swift Blade (faster stamina refill), Long Step (longer dodge), Twin Slash (second cut), Keen Edge (+attack), Iron Skin (less damage taken), Deep Well (mana regen), Arcane Focus (cheaper spells), Second Wind (heal on kill).
 - **Interiors** — walk up to a building for the ENTER prompt; EXIT returns you outside. Dollhouse-style rooms, no ceilings.
 - **Save** — three slots holding level, XP, gold, items, skills, position, quests, boss kills and party. CONTINUE and NEW GAME open a slot picker with a summary line per slot; autosave after quests, level-ups and every two minutes goes to the current slot; the SAVE tab can save to any slot. QUIT TO TITLE lives there too.
 - **Weather** — snow thickens the further north you walk, ash falls through the highlands and stains the fog brown, mist hangs over the black water, and the fog grows heavier by the shore and colder in the north.
@@ -85,7 +92,10 @@ repopulates it. Kill counts and quest progress carry across regardless.
 |---|---|---|---|
 | Move | WASD / arrows | Left stick | Joystick |
 | Attack | Space | X | Sword button |
+| Heavy attack | R or right mouse | RT | Heavy button |
 | Dodge | Shift | B | Roll button |
+| Lock on | T or middle mouse | R3 | Target button |
+| Camera zoom | Z or mouse wheel | D-pad down | CONFIG tab |
 | Cast spell | C | Y | Spark button |
 | Sprint | F | LB | Fast button |
 | Potion | Q | RB | Flask button |
@@ -95,6 +105,14 @@ repopulates it. Kill counts and quest progress carry across regardless.
 
 Up is north (-Z), like classic Final Fantasy: the camera is angled but
 movement stays world-aligned.
+
+**Camera.** A fixed-angle follow camera on a critically damped spring,
+leading a little in the direction you run. It has three zoom presets
+(CLOSE / NORMAL / FAR, saved), frames both you and your target when
+locked on, pulls back and tilts down when a boss engages, and tightens
+up indoors. Buildings and trees between it and the hero fade out of the
+way, and anything else solid shows the hero as a see-through silhouette.
+Hits and heavy blows shake it.
 
 ## Project structure
 

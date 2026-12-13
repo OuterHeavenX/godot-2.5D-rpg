@@ -26,6 +26,8 @@ var _submerge_timer := 0.0
 var _sweep_cd := 5.0
 
 func _init() -> void:
+	display_name = "Gholl"
+	phase_marks = [0.667, 0.333]
 	max_hp = 1150.0
 	walk_speed = 1.3
 	chase_speed = 3.0
@@ -178,10 +180,10 @@ func _resurface() -> void:
 	HitEffects.burst(get_tree().current_scene,
 		global_position + Vector3(0, 0.6, 0), Color(0.35, 0.7, 0.45))
 
-func take_damage(amount: float, from_pos: Vector3) -> void:
+func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 	if _submerged:
 		return  # Under the water, nothing reaches it.
-	super.take_damage(amount, from_pos)
+	super.take_damage(amount, from_pos, info)
 
 func _on_player_died() -> void:
 	# The pool closes over it and everything it brought up goes back down:

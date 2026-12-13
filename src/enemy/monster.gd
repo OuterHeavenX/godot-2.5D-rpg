@@ -22,6 +22,13 @@ var voice := ""
 var voice_pitch := 1.0
 # Drop table: [item_id, chance, min, max]. See ItemDB.
 var drops := [["potion", 0.40, 1, 1]]
+# Shared combat systems (poise, elites, specials, drops). See FoeCore.
+var core: FoeCore
+var special_move := ""
+var windup_shape := "cone"
+var special_tint := Color(0.6, 0.4, 1.0) # colour of the special move's bolt / marker
+var display_name := "Monster"
+var phase_marks: Array = []
 
 var roam_min := Vector2(-27, 34)
 var roam_max := Vector2(27, 66)
@@ -77,6 +84,8 @@ func _ready() -> void:
 	_warn_label.position = Vector3(0, 2.3, 0)
 	_warn_label.visible = false
 	add_child(_warn_label)
+	core = FoeCore.new(self)
+	core.setup()
 
 ## Subclass override: construct the visual under `body`.
 func _build_body() -> void:
@@ -159,6 +168,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_far_tick = 0.0
 	_tick_timers(delta)
+	core.tick(delta)
 
 	var player := _nearest_victim()
 	var to_player := Vector3.ZERO
@@ -168,7 +178,10 @@ func _physics_process(delta: float) -> void:
 		to_player.y = 0.0
 		dist = to_player.length()
 
-	match _state:
+	var state_now := _state
+	if core.process_moves(delta, player, dist):
+		state_now = ""
+	match state_now:
 		"wander":
 			if dist < aggro_range:
 				_state = "chase"
@@ -184,6 +197,7 @@ func _physics_process(delta: float) -> void:
 				_state = "windup"
 				_windup_timer = windup_time
 				_warn_label.visible = true
+				core.telegraph_windup(windup_time)
 			else:
 				_move_toward(to_player.normalized(), chase_speed, delta)
 		"windup":
@@ -192,10 +206,8 @@ func _physics_process(delta: float) -> void:
 			velocity.z = move_toward(velocity.z, 0.0, 20.0 * delta)
 			_warn_label.modulate.a = 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.02)
 			_windup_timer -= delta
-			if _hit_timer > 0.0:
-				_state = "chase"
-				_warn_label.visible = false
-			elif _windup_timer <= 0.0:
+			core.follow_telegraph()
+			if _windup_timer <= 0.0:
 				_state = "attack"
 				_attack_cd = attack_cooldown
 				_warn_label.visible = false
@@ -321,25 +333,65 @@ func _deal_hit(player: Node3D) -> void:
 	to.y = 0.0
 	if to.length() < attack_range * 1.4 and player.has_method("take_damage"):
 		player.take_damage(attack_damage, global_position)
+		core.on_dealt_hit(player, attack_damage)
 
-func take_damage(amount: float, from_pos: Vector3) -> void:
+## Damage from the party; see Skeleton.take_damage for `info`.
+func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 	if dead:
 		return
+	amount = core.modify_incoming(amount, info)
 	hp -= amount
-	var hit_pos := global_position + Vector3(0, 1.2, 0)
-	HitEffects.burst(get_tree().current_scene, hit_pos)
-	HitEffects.damage_number(get_tree().current_scene, hit_pos, "-%d" % int(amount), Color(1.0, 0.25, 0.2))
-	_flash_timer = 0.15
-	var away: Vector3 = global_position - from_pos
-	away.y = 0.0
-	if away.length() > 0.01 and body != null:
-		body.rotation.y = atan2(away.x, away.z)
+	var dot := bool(info.get("dot", false))
+	var hit_pos := global_position + Vector3(0, 1.2 * scale.y, 0)
+	var scene := get_tree().current_scene
+	if bool(info.get("crit", false)):
+		HitEffects.crit_number(scene, hit_pos, int(amount))
+	else:
+		HitEffects.damage_number(scene, hit_pos, "-%d" % int(amount), info.get("color", Color(1.0, 0.25, 0.2)))
+	if not dot:
+		HitEffects.burst(scene, hit_pos)
+		_flash_timer = 0.15
+	core.on_hit(from_pos, info)
 	if hp <= 0.0:
 		_die()
-	else:
-		AudioMan.play("bone_hit", 1.0, -3.0)
-		_hit_timer = 0.45
+		return
+	if dot:
+		return
+	AudioMan.play("bone_hit", 1.0, -3.0)
+	_hit_timer = 0.45
+	if _state in ["wander", "chase"]:
+		var away: Vector3 = global_position - from_pos
+		away.y = 0.0
+		if away.length() > 0.01 and body != null:
+			body.rotation.y = atan2(-away.x, -away.z)
 		_on_hit()
+	if _state == "wander":
+		_state = "chase"
+
+func facing_yaw() -> float:
+	return body.rotation.y if body != null else 0.0
+
+func is_about_to_strike(who: Node3D = null) -> bool:
+	if dead or (core != null and core.is_broken()):
+		return false
+	if who != null and _nearest_victim() != who:
+		return false
+	if core != null and core.special_about_to_land():
+		return true
+	if _state == "windup" and _windup_timer < 0.45:
+		return true
+	return _state == "attack" and _attack_cd > attack_cooldown - 0.42
+
+func cancel_windup() -> void:
+	_windup_timer = 0.0
+	if _warn_label != null:
+		_warn_label.visible = false
+	if core != null:
+		core.clear_telegraph()
+
+## Monsters have no rig clips; a stagger is shown by FoeCore's marker.
+func _play(_clip: String) -> void:
+	pass
 
 ## Subclass hook: fired on non-lethal hit (flinch animation).
 func _on_hit() -> void:
@@ -427,6 +479,8 @@ func scale_to_level(player_level: int) -> void:
 	gold_min = int(_base_stats["gmin"]) + int(2 * t)
 	gold_max = int(_base_stats["gmax"]) + int(3 * t)
 	chase_speed = minf(float(_base_stats["speed"]) + 1.0, float(_base_stats["speed"]) + 0.05 * t)
+	if core != null:
+		core.apply_elite_stats()
 
 ## Nearest living thing worth hitting: the hero, or a companion that is
 ## still on their feet. Enemies fight the whole party, not just the player.

@@ -9,6 +9,11 @@ const GOLD_REWARD := 250
 var boss_id := "vorgath"
 var boss_name := BOSS_NAME
 
+func _init() -> void:
+	special_move = "slam"
+	display_name = "Vorgath"
+	phase_marks = []
+
 func _ready() -> void:
 	max_hp = 450.0
 	attack_damage = 26.0

@@ -9,6 +9,8 @@ var _eye_r: MeshInstance3D
 var _hop_phase := 0.0
 
 func _init() -> void:
+	special_move = "slam"
+	display_name = "Slime"
 	max_hp = 25.0
 	walk_speed = 2.0
 	chase_speed = 3.2

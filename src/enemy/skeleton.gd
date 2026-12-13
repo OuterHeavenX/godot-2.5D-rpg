@@ -24,6 +24,17 @@ var voice := "bone_hit"
 var voice_pitch := 0.7
 # Drop table: [item_id, chance, min, max]. See ItemDB.
 var drops := [["potion", 0.40, 1, 1], ["bone_shard", 0.55, 1, 2]]
+# Shared combat systems (poise, elites, specials, drops). See FoeCore.
+var core: FoeCore
+## This breed's special attack: "lunge", "slam", "bolt" or "".
+var special_move := ""
+## Shape painted under an ordinary wind-up: "cone" or "circle".
+var windup_shape := "cone"
+var special_tint := Color(0.6, 0.4, 1.0) # colour of the special move's bolt / marker
+## Name used on elite nameplates ("Burning Skeleton").
+var display_name := "Skeleton"
+## Boss health fractions where its fight changes (ticks on the boss bar).
+var phase_marks: Array = []
 
 var anim_idle := "Idle"
 var anim_walk := "Walking_A"
@@ -83,6 +94,8 @@ func _ready() -> void:
 	_warn_label.position = Vector3(0, 2.3, 0)
 	_warn_label.visible = false
 	add_child(_warn_label)
+	core = FoeCore.new(self)
+	core.setup()
 
 ## How far from the party a foe has to be before it starts thinking in
 ## slow motion, and how long a slow tick is.
@@ -127,6 +140,7 @@ func _physics_process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_hit_timer = maxf(0.0, _hit_timer - delta)
 	_slow_timer = maxf(0.0, _slow_timer - delta)
+	core.tick(delta)
 
 	var player := _nearest_victim()
 	var to_player := Vector3.ZERO
@@ -136,7 +150,10 @@ func _physics_process(delta: float) -> void:
 		to_player.y = 0.0
 		dist = to_player.length()
 
-	match _state:
+	var state_now := _state
+	if core.process_moves(delta, player, dist):
+		state_now = "" # stagger or a special attack drives this frame
+	match state_now:
 		"wander":
 			if dist < aggro_range:
 				_state = "chase"
@@ -151,6 +168,7 @@ func _physics_process(delta: float) -> void:
 				_state = "windup"
 				_windup_timer = windup_time
 				_warn_label.visible = true
+				core.telegraph_windup(windup_time)
 			else:
 				_move_toward(to_player.normalized(), chase_speed, delta)
 				_play(anim_walk)
@@ -163,11 +181,10 @@ func _physics_process(delta: float) -> void:
 			# Pulse the warning.
 			_warn_label.modulate.a = 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.02)
 			_windup_timer -= delta
-			if _hit_timer > 0.0:
-				# Getting hit interrupts the wind-up.
-				_state = "chase"
-				_warn_label.visible = false
-			elif _windup_timer <= 0.0:
+			core.follow_telegraph()
+			# Blows no longer interrupt a wind-up: only breaking the foe's
+			# poise does (see FoeCore), so the telegraph can be trusted.
+			if _windup_timer <= 0.0:
 				_state = "attack"
 				_attack_cd = attack_cooldown
 				_warn_label.visible = false
@@ -312,26 +329,59 @@ func _deal_hit(player: Node3D) -> void:
 	to.y = 0.0
 	if to.length() < attack_range * hit_reach and player.has_method("take_damage"):
 		player.take_damage(attack_damage, global_position)
+		core.on_dealt_hit(player, attack_damage)
 
-func take_damage(amount: float, from_pos: Vector3) -> void:
+## Damage from the party. `info` carries what the blow knows about itself:
+## poise (stagger damage), knockback, crit, dot, burn/frost proc chances.
+func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 	if dead:
 		return
+	amount = core.modify_incoming(amount, info)
 	hp -= amount
+	var dot := bool(info.get("dot", false))
 	# Combat feedback: hit particles and damage number.
-	var hit_pos := global_position + Vector3(0, 1.2, 0)
-	HitEffects.burst(get_tree().current_scene, hit_pos)
-	HitEffects.damage_number(get_tree().current_scene, hit_pos, "-%d" % int(amount), Color(1.0, 0.25, 0.2))
-	# Face the attacker and flinch.
-	var away: Vector3 = global_position - from_pos
-	away.y = 0.0
-	if away.length() > 0.01:
-		rig.rotation.y = atan2(away.x, away.z)
+	var hit_pos := global_position + Vector3(0, 1.2 * scale.y, 0)
+	var scene := get_tree().current_scene
+	if bool(info.get("crit", false)):
+		HitEffects.crit_number(scene, hit_pos, int(amount))
+	else:
+		HitEffects.damage_number(scene, hit_pos, "-%d" % int(amount), info.get("color", Color(1.0, 0.25, 0.2)))
+	if not dot:
+		HitEffects.burst(scene, hit_pos)
+		HitEffects.flash(rig)
+	core.on_hit(from_pos, info)
 	if hp <= 0.0:
 		_die()
-	else:
-		AudioMan.play("bone_hit", 1.0, -3.0)
-		_hit_timer = 0.45
+		return
+	if dot:
+		return
+	AudioMan.play("bone_hit", 1.0, -3.0)
+	_hit_timer = 0.45
+	# Flinch only when free: a foe mid-swing keeps its telegraphed blow.
+	if _state in ["wander", "chase"]:
+		var away: Vector3 = global_position - from_pos
+		away.y = 0.0
+		if away.length() > 0.01:
+			rig.rotation.y = atan2(-away.x, -away.z)
 		_play(anim_hit)
+	if _state == "wander":
+		_state = "chase"
+
+## Facing, for telegraphs.
+func facing_yaw() -> float:
+	return rig.rotation.y
+
+## Is this foe's blow about to land on `who`? (Perfect-dodge timing.)
+func is_about_to_strike(who: Node3D = null) -> bool:
+	if dead or (core != null and core.is_broken()):
+		return false
+	if who != null and _nearest_victim() != who:
+		return false
+	if core != null and core.special_about_to_land():
+		return true
+	if _state == "windup" and _windup_timer < 0.45:
+		return true
+	return _state == "attack" and _attack_cd > attack_cooldown - 0.42
 
 ## Drop a wind-up that is being interrupted — the telegraph goes with it.
 ## Anything that yanks a foe out of "windup" from outside (a bandit's
@@ -340,6 +390,8 @@ func cancel_windup() -> void:
 	_windup_timer = 0.0
 	if _warn_label != null:
 		_warn_label.visible = false
+	if core != null:
+		core.clear_telegraph()
 
 ## Shared start of every death: stop, go untouchable, and drop the red
 ## "!" — a corpse that is still telegraphing a swing it will never make
@@ -392,6 +444,8 @@ func scale_to_level(player_level: int) -> void:
 	gold_min = int(_base_stats["gmin"]) + int(2 * t)
 	gold_max = int(_base_stats["gmax"]) + int(3 * t)
 	chase_speed = minf(float(_base_stats["speed"]) + 1.0, float(_base_stats["speed"]) + 0.05 * t)
+	if core != null:
+		core.apply_elite_stats()
 
 ## Nearest living thing worth hitting: the hero, or a companion that is
 ## still on their feet. Enemies fight the whole party, not just the player.

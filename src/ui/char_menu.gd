@@ -8,7 +8,7 @@ const GOLD := Color(0.95, 0.78, 0.38)
 const GOLD_DIM := Color(0.72, 0.62, 0.42)
 const INK := Color(0.93, 0.94, 1.0)
 const PORTRAIT := preload("res://src/ui/portrait.gd")
-const TABS := ["STATUS", "ITEMS", "EQUIP", "SKILLS", "MAGIC", "QUESTS", "PARTY", "SAVE", "CONFIG"]
+const TABS := ["STATUS", "ITEMS", "EQUIP", "ARMS", "SKILLS", "MAGIC", "QUESTS", "PARTY", "SAVE", "CONFIG"]
 
 var _menu_root: Control
 var _menu_btn: ActionButton
@@ -28,6 +28,10 @@ var _party_list: VBoxContainer
 var _magic_list: VBoxContainer
 var _items_list: VBoxContainer
 var _selected_item := ""
+var _arms_list: VBoxContainer
+var _selected_weapon := 0
+var _scrap_armed := 0
+var _camera_btn: Button
 var _skills_list: VBoxContainer
 var _quest_list: VBoxContainer
 var _save_status: Label
@@ -202,6 +206,7 @@ func _build_menu() -> void:
 		_build_status_page(),
 		_build_items_page(),
 		_build_equip_page(),
+		_build_arms_page(),
 		_build_skills_page(),
 		_build_magic_page(),
 		_build_quest_page(),
@@ -530,7 +535,7 @@ func _build_equip_page() -> Control:
 	v.add_child(acc_row)
 	v.add_child(_row("BODY", "Traveler's Garb"))
 	v.add_child(_spacer(8))
-	v.add_child(_body("Buy weapons at the blacksmith, who also forges charms from reagents. Capes and hoods at the market.", 18, Color(1, 1, 1, 0.45)))
+	v.add_child(_body("Change weapons on the ARMS tab. Foes drop weapons; elites and guardians drop the rare ones. The blacksmith sells plain blades, reforges good ones and forges charms. Capes and hoods at the market.", 18, Color(1, 1, 1, 0.45)))
 	# Refresh when equipment changes.
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_signal("equipment_changed"):
@@ -541,10 +546,11 @@ func _weapon_text() -> String:
 	var player := get_tree().get_first_node_in_group("player")
 	if player == null:
 		return "—"
-	var lvl: int = player.get("weapon_level")
-	if lvl <= 0:
-		return "Rusty Dagger"
-	return "%s (+%.1f ATK)" % [Equipment.weapon_name(lvl), Equipment.weapon_attack_bonus(lvl)]
+	var w: Dictionary = player.equipped_weapon()
+	if w.is_empty():
+		return "—"
+	return "%s (%s, +%d ATK)" % [String(w.get("name", "")), String(WeaponDB.rarity_info(int(w.get("rarity", 0)))["name"]),
+		int(round(WeaponDB.weapon_atk(w)))]
 
 func _cape_text() -> String:
 	var player := get_tree().get_first_node_in_group("player")
@@ -558,10 +564,9 @@ func _cape_text() -> String:
 ## Icon for the player's current weapon tier (0-5, Slate to Radiant).
 func _weapon_icon_texture() -> Texture2D:
 	var player := get_tree().get_first_node_in_group("player")
-	var lvl: int = int(player.get("weapon_level")) if player != null else 0
 	var tier := 0
-	if lvl > 0:
-		tier = mini((lvl - 1) / 10, 5)
+	if player != null:
+		tier = mini(int(player.equipped_weapon().get("rarity", 0)) + 1, 5)
 	return load("res://assets/icons/weapon_tier%d.png" % tier) as Texture2D
 
 func _hood_text() -> String:
@@ -595,6 +600,153 @@ func _refresh_equip_page() -> void:
 		(cape_row.get_child(1) as Label).text = _cape_text()
 	if hood_row != null and hood_row.get_child_count() >= 2:
 		(hood_row.get_child(1) as Label).text = _hood_text()
+
+# ---------------------------------------------------------------- arms
+
+const TYPE_GLYPH := {"daggers": "D", "sword": "S", "greatsword": "G", "greataxe": "A"}
+
+func _build_arms_page() -> Control:
+	var v := _page()
+	v.add_child(_header("ARMS"))
+	_arms_list = VBoxContainer.new()
+	_arms_list.add_theme_constant_override("separation", 10)
+	_arms_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(_arms_list)
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null and player.has_signal("weapons_changed"):
+		player.weapons_changed.connect(func():
+			if _open and TABS[_tab_index] == "ARMS":
+				_refresh_arms())
+	return v
+
+func _refresh_arms() -> void:
+	for c in _arms_list.get_children():
+		c.queue_free()
+	var player := get_tree().get_first_node_in_group("player")
+	if player == null:
+		return
+	var bag: Array = player.get("weapons")
+	var held: Dictionary = player.equipped_weapon()
+	if _selected_weapon == 0 or player.find_weapon(_selected_weapon).is_empty():
+		_selected_weapon = int(held.get("uid", 0))
+	_arms_list.add_child(_body("%d / %d weapons   ·   in hand: %s" % [bag.size(), int(player.WEAPON_BAG),
+		String(held.get("name", "—"))], 18, GOLD_DIM))
+	# Best first: rarity, then attack.
+	var sorted := bag.duplicate()
+	sorted.sort_custom(func(a, b):
+		if int(a["rarity"]) != int(b["rarity"]):
+			return int(a["rarity"]) > int(b["rarity"])
+		return WeaponDB.weapon_atk(a) > WeaponDB.weapon_atk(b))
+	var grid := GridContainer.new()
+	grid.columns = 12
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	_arms_list.add_child(grid)
+	for w in sorted:
+		grid.add_child(_weapon_cell(w, int(w["uid"]) == _selected_weapon, int(w["uid"]) == int(held.get("uid", -1))))
+	var sel: Dictionary = player.find_weapon(_selected_weapon)
+	if sel.is_empty():
+		return
+	var detail := HBoxContainer.new()
+	detail.add_theme_constant_override("separation", 14)
+	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arms_list.add_child(detail)
+	var text := VBoxContainer.new()
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_child(text)
+	var rinfo := WeaponDB.rarity_info(int(sel["rarity"]))
+	var is_held := int(sel["uid"]) == int(held.get("uid", -1))
+	text.add_child(_body("%s%s" % [String(sel["name"]), "   (in hand)" if is_held else ""], 24, rinfo["color"]))
+	text.add_child(_body("%s %s" % [String(rinfo["name"]), String(WeaponDB.type_info(String(sel["type"]))["name"])], 16, GOLD_DIM))
+	for line in WeaponDB.describe(sel):
+		text.add_child(_body(String(line), 16))
+	if not is_held:
+		var diff := WeaponDB.weapon_atk(sel) - WeaponDB.weapon_atk(held)
+		var col := Color(0.45, 1.0, 0.5) if diff >= 0.0 else Color(1.0, 0.45, 0.4)
+		text.add_child(_body("%+d ATK compared with what you hold" % int(round(diff)), 16, col))
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	detail.add_child(buttons)
+	if not is_held:
+		var eq := _big_button("EQUIP")
+		eq.custom_minimum_size = Vector2(150, 48)
+		eq.pressed.connect(_on_equip_weapon.bind(int(sel["uid"])))
+		buttons.add_child(eq)
+		var armed := _scrap_armed == int(sel["uid"])
+		var sc := _big_button(("SURE? +%d G" if armed else "SCRAP +%d G") % WeaponDB.scrap_value(sel))
+		sc.custom_minimum_size = Vector2(150, 48)
+		sc.add_theme_font_size_override("font_size", 18)
+		sc.pressed.connect(_on_scrap_weapon.bind(int(sel["uid"])))
+		buttons.add_child(sc)
+
+func _weapon_cell(w: Dictionary, selected: bool, held: bool) -> Control:
+	var col := WeaponDB.rarity_color(int(w["rarity"]))
+	var b := Button.new()
+	b.text = String(TYPE_GLYPH.get(String(w["type"]), "?"))
+	b.custom_minimum_size = Vector2(58, 58)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_color_override("font_color", col.lightened(0.3))
+	b.add_theme_color_override("font_hover_color", col.lightened(0.5))
+	for state in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(col.r, col.g, col.b, 0.3 if state != "normal" else 0.16)
+		sb.set_border_width_all(3 if selected else 2)
+		sb.border_color = GOLD if selected else Color(col.r, col.g, col.b, 0.75)
+		sb.set_corner_radius_all(8)
+		b.add_theme_stylebox_override(state, sb)
+	b.pressed.connect(func():
+		_selected_weapon = int(w["uid"])
+		_scrap_armed = 0
+		AudioMan.play("click", 1.1, -6.0)
+		_refresh_arms())
+	var n := Label.new()
+	n.text = ("*" if held else "") + str(int(w["ilvl"]))
+	n.add_theme_font_size_override("font_size", 13)
+	n.add_theme_color_override("font_color", INK)
+	n.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	n.add_theme_constant_override("outline_size", 3)
+	n.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	n.offset_left = -30
+	n.offset_top = -20
+	n.offset_right = -4
+	n.offset_bottom = -2
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(n)
+	return b
+
+func _on_equip_weapon(uid: int) -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null and player.equip_weapon_uid(uid):
+		AudioMan.play("swing", 1.2, -4.0)
+		_refresh()
+		_refresh_arms()
+
+func _on_scrap_weapon(uid: int) -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	if player == null:
+		return
+	if _scrap_armed != uid:
+		_scrap_armed = uid
+		_refresh_arms()
+		return
+	_scrap_armed = 0
+	var gold: int = player.scrap_weapon(uid)
+	if gold > 0:
+		AudioMan.play("potion", 0.8, -2.0)
+		_selected_weapon = 0
+	_refresh()
+	_refresh_arms()
+
+func _on_camera_toggle() -> void:
+	var rig := get_tree().get_first_node_in_group("camera_rig")
+	if rig != null and rig.has_method("cycle_zoom"):
+		rig.cycle_zoom()
+		AudioMan.play("click")
+		_camera_btn.text = "CAMERA: %s" % String(rig.zoom_name())
+
 
 func _build_skills_page() -> Control:
 	var v := _page()
@@ -843,6 +995,10 @@ func _build_config_page() -> Control:
 	_sfx_btn = _big_button("SFX: ON")
 	_sfx_btn.pressed.connect(_on_sfx_toggle)
 	v.add_child(_sfx_btn)
+	_camera_btn = _big_button("CAMERA: NORMAL")
+	_camera_btn.pressed.connect(_on_camera_toggle)
+	v.add_child(_camera_btn)
+	v.add_child(_body("Z, the mouse wheel or D-pad down change it in the field too.", 16, Color(1, 1, 1, 0.45)))
 	v.add_child(_spacer(12))
 	_erase_btn = _big_button("ERASE CURRENT SLOT")
 	_erase_btn.pressed.connect(_on_erase_pressed)
@@ -862,6 +1018,8 @@ func _select_tab(i: int) -> void:
 		_refresh_skills_page()
 	if TABS[i] == "QUESTS":
 		_refresh_quest_page()
+	if TABS[i] == "ARMS":
+		_refresh_arms()
 
 func _refresh() -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -971,6 +1129,9 @@ func _refresh() -> void:
 		("last saved %s" % last) if last != "" else "no save yet"]
 	_music_btn.text = "MUSIC: " + ("ON" if AudioMan.music_enabled else "OFF")
 	_sfx_btn.text = "SFX: " + ("ON" if AudioMan.sfx_enabled else "OFF")
+	var cam_rig := get_tree().get_first_node_in_group("camera_rig")
+	if cam_rig != null and cam_rig.has_method("zoom_name"):
+		_camera_btn.text = "CAMERA: %s" % String(cam_rig.zoom_name())
 	_erase_armed = false
 	_erase_btn.text = "ERASE CURRENT SLOT"
 	_quit_armed = false

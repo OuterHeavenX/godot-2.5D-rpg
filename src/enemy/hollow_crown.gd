@@ -30,6 +30,8 @@ var _court_woken := false
 var _crown: Node3D
 
 func _init() -> void:
+	display_name = "The Hollow Crown"
+	phase_marks = [0.5]
 	max_hp = 1800.0
 	walk_speed = 1.6
 	chase_speed = 3.8

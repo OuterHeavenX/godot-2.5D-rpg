@@ -10,6 +10,9 @@ var _hop_phase := 0.0
 var _mouth_light: OmniLight3D
 
 func _init() -> void:
+	special_move = "bolt"
+	special_tint = Color(1.0, 0.5, 0.15) # its bolt
+	display_name = "Jack-o'-Lantern"
 	max_hp = 40.0
 	walk_speed = 1.8
 	chase_speed = 3.0

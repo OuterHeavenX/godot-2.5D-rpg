@@ -52,7 +52,16 @@ func _run() -> void:
 	var knife := rig.find_child("Knife") as MeshInstance3D
 	var off := rig.find_child("Knife_Offhand") as MeshInstance3D
 	_check(knife != null and knife.visible, "main-hand dagger visible")
-	_check(off != null and not off.visible, "off-hand dagger hidden")
+	# The starting weapon is Twin Daggers: one knife in each hand. Any
+	# other weapon type puts both knives away.
+	_check(off != null and off.visible, "off-hand dagger drawn for twin daggers")
+	var sword := WeaponDB.make("sword", 1)
+	player.add_weapon(sword)
+	player.equip_weapon_uid(int(sword["uid"]))
+	_check(not knife.visible and not off.visible, "a sword puts both knives away")
+	_check(rig.find_child(WeaponVisual.HAND_NODE, true, false) != null, "the sword is in the right hand")
+	player.equip_weapon_uid(int(player.get("weapons")[0]["uid"]))
+	_check(knife.visible and off.visible, "back to the twin daggers")
 
 	print("== two-tone materials")
 	_check(mask.get_surface_override_material(0) != null, "mask has override material")

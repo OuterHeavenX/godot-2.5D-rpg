@@ -15,6 +15,10 @@ extends RefCounted
 ##   batch.add("rock", rock_mesh, Transform3D(...))
 ##   batch.build(self)
 
+## Batches tall enough to hide the hero. The camera fades the copy that
+## stands between it and the hero (see CameraRig).
+const CANOPY_KEYS := ["pine_cone", "oak_blob", "snow_cap", "bough", "willow", "tent"]
+
 ## Side of one chunk of ground, in metres.
 const CHUNK := 48.0
 
@@ -54,4 +58,6 @@ func build(parent: Node3D) -> void:
 		mmi.name = "Batch_%s" % String(key)
 		mmi.multimesh = mm
 		parent.add_child(mmi)
+		if String(key).get_slice("@", 0) in CANOPY_KEYS:
+			mmi.add_to_group("cam_canopy")
 	_batches.clear()

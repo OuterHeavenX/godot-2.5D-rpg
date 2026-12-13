@@ -6,6 +6,8 @@ extends Skeleton
 ## then sink back once the shore is quiet.
 
 func _init() -> void:
+	special_move = "slam"
+	display_name = "Drowned Husk"
 	max_hp = 70.0
 	walk_speed = 1.5
 	chase_speed = 2.6
@@ -97,7 +99,7 @@ func _physics_process(delta: float) -> void:
 	if _state == "wander" and not _lurking:
 		_start_lurking()
 
-func take_damage(amount: float, from_pos: Vector3) -> void:
+func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 	if _state == "lurk":
 		_surface()
-	super.take_damage(amount, from_pos)
+	super.take_damage(amount, from_pos, info)

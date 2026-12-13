@@ -22,6 +22,7 @@ func _ready() -> void:
 		inst.rotation.y = 0.0  # all face south (+Z), toward the camera
 		inst.scale = Vector3.ONE * scale_f
 		add_child(inst)
+		inst.add_to_group("cam_occluder") # the camera fades it when it hides the hero
 		# Collision box, slightly inset from the visual footprint.
 		var cs := CollisionShape3D.new()
 		var box := BoxShape3D.new()

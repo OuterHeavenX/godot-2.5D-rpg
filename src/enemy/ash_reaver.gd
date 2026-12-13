@@ -10,6 +10,8 @@ const RALLY_COOLDOWN := 6.0
 var _rally_cd := 0.0
 
 func _init() -> void:
+	special_move = "lunge"
+	display_name = "Ash Reaver"
 	max_hp = 58.0
 	walk_speed = 2.4
 	chase_speed = 4.7

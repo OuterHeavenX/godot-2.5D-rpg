@@ -5,18 +5,22 @@ extends CanvasLayer
 ## Uses stylized vector-drawn ActionButtons (no emoji — web fonts lack them).
 
 var _attack_btn: ActionButton
+var _heavy_btn: ActionButton
+var _lock_btn: ActionButton
 var _sprint_btn: ActionButton
 
 func _ready() -> void:
 	layer = 10
 	visible = DisplayServer.is_touchscreen_available()
 	_build_buttons()
-	# Track ATB and sprint state.
+	# Track stamina, lock-on and sprint state.
 	await get_tree().process_frame
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null:
-		if player.has_signal("atb_changed"):
-			player.atb_changed.connect(_on_atb_changed)
+		if player.has_signal("stamina_changed"):
+			player.stamina_changed.connect(_on_stamina_changed)
+		if player.has_signal("lock_changed"):
+			player.lock_changed.connect(func(t): _lock_btn.set_active_glow(t != null))
 		if player.has_signal("sprint_changed"):
 			player.sprint_changed.connect(_on_sprint_changed)
 
@@ -52,14 +56,33 @@ func _build_buttons() -> void:
 	var cast_btn := _make_button("spark", Color(0.55, 0.45, 1.0),
 		Rect2(-146, -256, 88, 88))
 	cast_btn.triggered.connect(_on_cast_pressed)
+	# Heavy: left of cast, above dodge's row. Gold ring.
+	_heavy_btn = _make_button("heavy", Color(1.0, 0.78, 0.3),
+		Rect2(-246, -336, 88, 88))
+	_heavy_btn.triggered.connect(_on_heavy_pressed)
+	# Lock on: top of the stack. Red ring, glows while locked.
+	_lock_btn = _make_button("target", Color(1.0, 0.35, 0.3),
+		Rect2(-136, -356, 76, 76))
+	_lock_btn.triggered.connect(_on_lock_pressed)
 	# Potion: left of dodge. Red ring.
 	var potion_btn := _make_button("flask", Color(1.0, 0.35, 0.4),
 		Rect2(-356, -136, 88, 88))
 	potion_btn.triggered.connect(_on_potion_pressed)
 
-func _on_atb_changed(atb: float) -> void:
-	# Dim the attack button while the ATB gauge is filling.
-	_attack_btn.set_ready_dim(atb < 1.0)
+func _on_stamina_changed(stamina: float, _max: int) -> void:
+	# Dim the attack buttons while there is not enough stamina.
+	_attack_btn.set_ready_dim(stamina < 1.0)
+	_heavy_btn.set_ready_dim(stamina < 2.0)
+
+func _on_heavy_pressed() -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null and player.has_method("try_heavy"):
+		player.try_heavy()
+
+func _on_lock_pressed() -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null and player.has_method("toggle_lock"):
+		player.toggle_lock()
 
 func _on_sprint_changed(sprinting: bool) -> void:
 	_sprint_btn.set_active_glow(sprinting)

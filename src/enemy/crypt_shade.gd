@@ -11,6 +11,9 @@ const BLINK_DISTANCE := 5.0
 var _blink_cd := 2.0
 
 func _init() -> void:
+	special_move = "bolt"
+	special_tint = Color(0.55, 0.45, 1.0) # its bolt
+	display_name = "Crypt Shade"
 	max_hp = 46.0
 	walk_speed = 2.8
 	chase_speed = 5.2

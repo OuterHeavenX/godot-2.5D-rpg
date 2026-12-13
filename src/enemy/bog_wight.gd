@@ -7,6 +7,8 @@ extends Skeleton
 const DRAG_DISTANCE := 1.6
 
 func _init() -> void:
+	special_move = "slam"
+	display_name = "Bog Wight"
 	max_hp = 115.0
 	walk_speed = 1.3
 	chase_speed = 2.5

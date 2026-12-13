@@ -29,6 +29,8 @@ var _phase_two := false
 var _rage_tinted := false
 
 func _init() -> void:
+	display_name = "Kael"
+	phase_marks = [0.5]
 	max_hp = 900.0
 	walk_speed = 1.8
 	chase_speed = 4.2
@@ -82,6 +84,8 @@ func _build_nameplate() -> void:
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
+	if _charge_timer > 0.0 and core != null and core.is_broken():
+		_charge_timer = 0.0 # broken mid-rush: he stumbles to a halt
 	if _charge_timer > 0.0:
 		_run_charge(delta)
 		return
@@ -103,6 +107,12 @@ func _begin_charge(dir: Vector3) -> void:
 	_charge_timer = CHARGE_TIME
 	_charge_cd = CHARGE_COOLDOWN
 	_charge_dir = dir
+	# Paint the rush's path on the ground.
+	if core != null:
+		core.clear_telegraph()
+		var t := Telegraph.spawn(get_tree().current_scene, global_position, "line",
+			CHARGE_SPEED * CHARGE_TIME, CHARGE_TIME * 0.6, {"width": 2.2})
+		t.set_yaw(atan2(dir.x, dir.z))
 	_charge_hit = false
 	_warn_label.visible = true
 	_play(anim_walk)
@@ -210,3 +220,9 @@ func _die() -> void:
 	tw.tween_interval(2.2)
 	tw.tween_property(self, "position:y", position.y - 2.0, 1.2)
 	tw.tween_callback(queue_free)
+
+## The rush counts as a blow about to land, for perfect dodges.
+func is_about_to_strike(who: Node3D = null) -> bool:
+	if _charge_timer > 0.0 and not _charge_hit:
+		return true
+	return super.is_about_to_strike(who)

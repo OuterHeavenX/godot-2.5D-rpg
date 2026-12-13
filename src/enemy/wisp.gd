@@ -13,6 +13,9 @@ const LURE_RELEASE := 9.5
 var _lures_left := 3
 
 func _init() -> void:
+	special_move = "bolt"
+	special_tint = Color(0.4, 0.8, 1.0) # its bolt
+	display_name = "Wisp"
 	max_hp = 18.0
 	walk_speed = 2.8
 	chase_speed = 4.5
