@@ -118,6 +118,7 @@ func _build_shop_panel() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	vbox.add_child(scroll)
+	TouchScroll.attach(scroll)
 	_items_box = VBoxContainer.new()
 	_items_box.add_theme_constant_override("separation", 10)
 	_items_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL

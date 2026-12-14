@@ -232,6 +232,7 @@ func _build_menu() -> void:
 	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	tab_scroll.follow_focus = true
 	track.add_child(tab_scroll)
+	TouchScroll.attach(tab_scroll, true)
 	var tab_bar := HBoxContainer.new()
 	tab_bar.add_theme_constant_override("separation", 4)
 	tab_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -251,6 +252,8 @@ func _build_menu() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(scroll)
 	_page_scroll = scroll
+	# No mouse is emulated from touch, so fingers need their own scrolling.
+	TouchScroll.attach(scroll)
 	var content := MarginContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("margin_left", 2)
@@ -501,7 +504,7 @@ func _delta_chip(diff: float, fmt := "%d", good_up := true) -> PanelContainer:
 		return _chip("same", UIStyle.MUTED)
 	var better := (diff > 0.0) == good_up
 	var col := UIStyle.GREEN.lightened(0.15) if better else UIStyle.RED.lightened(0.2)
-	return _chip(("▲ +" if diff > 0.0 else "▼ −") + (fmt % absf(diff)), col)
+	return _chip(("+" if diff > 0.0 else "−") + (fmt % absf(diff)), col)
 
 ## Before-and-after for a swap, as one card in the Status look: a row
 ## per stat it would change (dot, caps label, now -> after, a green or
@@ -543,7 +546,7 @@ func _compare_cards(parent: Control, now: Dictionary, then: Dictionary,
 		lab.custom_minimum_size = Vector2(76, 0)
 		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.add_child(lab)
-		var val := UIStyle.label("%d%s  →  %d%s" % [roundf(a), r[3], roundf(b), r[3]], 18, UIStyle.TEXT)
+		var val := UIStyle.label("%d%s  »  %d%s" % [roundf(a), r[3], roundf(b), r[3]], 18, UIStyle.TEXT)
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(val)
@@ -739,7 +742,7 @@ func _delta_row(now: Dictionary, then: Dictionary, title: String) -> HFlowContai
 		if roundf(absf(diff)) < 1.0:
 			continue
 		var good := diff > 0.0
-		flow.add_child(_chip("%s %s%d%s" % [r[1], "▲ +" if good else "▼ −", roundf(absf(diff)), r[2]],
+		flow.add_child(_chip("%s %s%d%s" % [r[1], "+" if good else "−", roundf(absf(diff)), r[2]],
 			UIStyle.GREEN.lightened(0.15) if good else UIStyle.RED.lightened(0.2)))
 	if flow.get_child_count() == 1:
 		flow.add_child(_chip("no change", UIStyle.MUTED))
@@ -991,7 +994,7 @@ func _weapon_cell(w: Dictionary, selected: bool, held: bool, vs := 0.0) -> Contr
 	var b := _tile(String(TYPE_GLYPH.get(String(w["type"]), "?")), col, selected, 24)
 	# Better or worse than what is in hand, at a glance.
 	if not held and absf(vs) >= 1.0:
-		var arrow := UIStyle.label("▲" if vs > 0.0 else "▼", 15,
+		var arrow := UIStyle.label("+" if vs > 0.0 else "−", 15,
 			UIStyle.GREEN.lightened(0.2) if vs > 0.0 else UIStyle.RED.lightened(0.2))
 		arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		arrow.position = Vector2(8, 5)
