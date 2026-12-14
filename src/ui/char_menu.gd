@@ -600,7 +600,7 @@ func _build_status_page() -> Control:
 
 func _build_items_page() -> Control:
 	var v := _page()
-	v.add_child(_header("ITEMS", "Tap an item to see what it does."))
+	v.add_child(_header("ITEMS", "Your pack. Charms show what wearing them would change."))
 	_items_list = VBoxContainer.new()
 	_items_list.add_theme_constant_override("separation", 12)
 	_items_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -674,64 +674,75 @@ func _refresh_items() -> void:
 		c.queue_free()
 	var player := get_tree().get_first_node_in_group("player")
 	var owned := _owned_items()
+	var grid := _card_grid(_items_list)
 	if owned.is_empty():
-		var empty := _card_box(false, 22)
-		var ev := VBoxContainer.new()
-		empty.add_child(ev)
-		ev.add_child(_body("Your pack is empty.", 20))
-		ev.add_child(_body("Potions, reagents and charms you find on your travels will appear here.",
-			15, UIStyle.MUTED))
-		_items_list.add_child(empty)
+		_grid_add(grid, _stat_card("Pack", "Your pack is empty.", UIStyle.GOLD,
+			"Potions, reagents and charms you find on your travels will appear here.", null, 22), 380)
 		return
-	if _selected_item != "" and not owned.has(_selected_item):
-		_selected_item = ""
-	if _selected_item == "":
-		_selected_item = owned[0]
-	var parts := _split(_items_list)
-	var flow: HFlowContainer = parts[0]
+	var worn_id := String(player.get("accessory"))
+	var held: Dictionary = player.equipped_weapon()
 	for id in owned:
-		flow.add_child(_item_cell(id, player.item_count(id), id == _selected_item,
-			id == String(player.get("accessory"))))
-	# Detail card for the selected item.
-	var info := ItemDB.get_item(_selected_item)
-	var col: Color = info.get("color", Color(1, 1, 1))
-	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 12)
-	(parts[1] as Control).add_child(dv)
-	var kind := String(info.get("kind", ""))
-	var kind_name: String = {ItemDB.KIND_MATERIAL: "Crafting reagent", ItemDB.KIND_CONSUMABLE: "Consumable",
-		ItemDB.KIND_ACCESSORY: "Accessory"}.get(kind, "Item")
-	var worn := _selected_item == String(player.get("accessory"))
-	_detail_head(dv, String(info.get("glyph", "?")), col, ItemDB.item_name(_selected_item),
-		"%s  ·  x%d%s" % [kind_name, player.item_count(_selected_item), "  ·  worn" if worn else ""])
-	dv.add_child(_body(String(info.get("desc", "")), 17))
-	var hint := ""
-	match kind:
-		ItemDB.KIND_MATERIAL:
-			hint = "The blacksmith forges with it; merchants buy it for %d G." % int(info.get("sell", 0))
-		ItemDB.KIND_CONSUMABLE:
-			hint = "Sells for %d G." % int(info.get("sell", 0))
-			if _selected_item == "potion" and not DisplayServer.is_touchscreen_available():
-				hint = "Press Q in the field to drink one. " + hint
-		ItemDB.KIND_ACCESSORY:
-			hint = "One worn at a time. Sells for %d G." % int(info.get("sell", 0))
-	dv.add_child(_body(hint, 15, UIStyle.MUTED))
-	if kind == ItemDB.KIND_CONSUMABLE:
-		var use_btn := _big_button("Use", UIStyle.GREEN)
-		use_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		use_btn.pressed.connect(_on_use_item.bind(_selected_item))
-		dv.add_child(use_btn)
-	elif kind == ItemDB.KIND_ACCESSORY:
-		# What wearing it (or taking it off) would do to the numbers.
-		var w: Dictionary = player.equipped_weapon()
-		var cur := String(player.get("accessory"))
-		var now: Dictionary = player.stats_with(w, cur)
-		var then: Dictionary = player.stats_with(w, "" if worn else _selected_item)
-		_compare_cards(dv, now, then, "If you take it off" if worn else "If you wear this")
-		var eq_btn: Button = _ghost_button("Remove") if worn else _big_button("Wear", UIStyle.BLUE)
-		eq_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		eq_btn.pressed.connect(_on_equip_accessory.bind("" if worn else _selected_item))
-		dv.add_child(eq_btn)
+		var info := ItemDB.get_item(id)
+		var col: Color = info.get("color", Color(1, 1, 1))
+		var kind := String(info.get("kind", ""))
+		var kind_name: String = {ItemDB.KIND_MATERIAL: "Reagent", ItemDB.KIND_CONSUMABLE: "Consumable",
+			ItemDB.KIND_ACCESSORY: "Charm"}.get(kind, "Item")
+		var worn: bool = id == worn_id
+		var hint := ""
+		var btn: Button = null
+		match kind:
+			ItemDB.KIND_MATERIAL:
+				hint = "For the blacksmith's forge. Sells for %d G." % int(info.get("sell", 0))
+			ItemDB.KIND_CONSUMABLE:
+				hint = "Sells for %d G." % int(info.get("sell", 0))
+				if id == "potion" and not DisplayServer.is_touchscreen_available():
+					hint = "Press Q in the field to drink one. " + hint
+				btn = _big_button("Use", UIStyle.GREEN)
+				btn.pressed.connect(_on_use_item.bind(id))
+			ItemDB.KIND_ACCESSORY:
+				hint = "One worn at a time. Sells for %d G." % int(info.get("sell", 0))
+				btn = _ghost_button("Remove") if worn else _big_button("Wear", UIStyle.BLUE)
+				btn.pressed.connect(_on_equip_accessory.bind("" if worn else id))
+		var side := HBoxContainer.new()
+		side.add_theme_constant_override("separation", 8)
+		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		side.add_child(_chip(("Worn  ·  " if worn else "") + "x%d" % player.item_count(id),
+			UIStyle.GREEN if worn else UIStyle.MUTED))
+		if btn != null:
+			btn.custom_minimum_size = Vector2(110, 44)
+			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			side.add_child(btn)
+		var card := _stat_card(kind_name, ItemDB.item_name(id), col,
+			"%s\n%s" % [String(info.get("desc", "")), hint], side, 22, worn)
+		(card.get_meta("value_label") as Label).add_theme_color_override("font_color", col.lightened(0.35))
+		if kind == ItemDB.KIND_ACCESSORY:
+			# What wearing it (or taking it off) would do to the numbers.
+			var now: Dictionary = player.stats_with(held, worn_id)
+			var then: Dictionary = player.stats_with(held, "" if worn else id)
+			(card.get_meta("col") as Control).add_child(
+				_delta_row(now, then, "If removed" if worn else "If worn"))
+		_grid_add(grid, card, 400)
+
+## A line of chips for a charm swap: each stat that would move, with
+## its change in green or red.
+func _delta_row(now: Dictionary, then: Dictionary, title: String) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 6)
+	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lab := UIStyle.label(title.to_upper(), 13, UIStyle.GOLD)
+	lab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	flow.add_child(lab)
+	for r in [["atk", "ATK", ""], ["hp", "HP", ""], ["xp", "XP", "%"]]:
+		var diff := float(then.get(r[0], 0.0)) - float(now.get(r[0], 0.0))
+		if roundf(absf(diff)) < 1.0:
+			continue
+		var good := diff > 0.0
+		flow.add_child(_chip("%s %s%d%s" % [r[1], "▲ +" if good else "▼ −", roundf(absf(diff)), r[2]],
+			UIStyle.GREEN.lightened(0.15) if good else UIStyle.RED.lightened(0.2)))
+	if flow.get_child_count() == 1:
+		flow.add_child(_chip("no change", UIStyle.MUTED))
+	return flow
 
 ## A rounded tile: tinted glyph with the count in a little chip.
 func _item_cell(id: String, count: int, selected: bool, worn: bool) -> Control:
