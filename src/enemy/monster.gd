@@ -530,6 +530,11 @@ func scale_to_level(player_level: int) -> void:
 ## Nearest living thing worth hitting: the hero, or a companion that is
 ## still on their feet. Enemies fight the whole party, not just the player.
 func _nearest_victim() -> Node3D:
+	# A companion's taunt overrides "nearest" for a few seconds.
+	var taunter: Variant = get_meta("taunt_by") if has_meta("taunt_by") else null
+	if taunter != null and is_instance_valid(taunter) and Time.get_ticks_msec() < int(get_meta("taunt_until", 0)) \
+			and not bool((taunter as Node).get("knocked_out")):
+		return taunter as Node3D
 	var best: Node3D = null
 	var best_d := INF
 	var player := _player()

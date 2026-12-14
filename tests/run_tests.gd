@@ -296,6 +296,35 @@ func _run() -> void:
 	_check(_pm.upgrade_gear("mira"), "forge companion gear")
 	_check(float(mira.get("damage")) == dmg_before + 2.0 and _pm.gear_level("mira") == 1, "gear raises damage")
 	_check(int(player.get("gold")) == 880, "gear costs the forge price")
+	# Companions grow with the hero instead of staying level 1 forever.
+	var hero_lv: int = player.get("level")
+	player.set("level", 1)
+	mira.call("sync_level")
+	var lv1_hp: float = mira.get("max_hp")
+	var lv1_dmg: float = mira.get("damage")
+	player.set("level", 15)
+	mira.call("sync_level")
+	_check(int(mira.get("level")) == 15, "a companion is the hero's level")
+	_check(float(mira.get("max_hp")) > lv1_hp * 2.5 and float(mira.get("damage")) > lv1_dmg * 2.0,
+		"a companion's health and blows grow with their level")
+	player.set("level", hero_lv)
+	mira.call("sync_level")
+	mira.set("hp", mira.get("max_hp"))
+	var full: float = mira.get("hp")
+	mira.call("take_damage", 10.0, (mira as Node3D).global_position + Vector3(1, 0, 0))
+	_check(full - float(mira.get("hp")) < 10.0, "armour takes the edge off blows")
+	mira.set("hp", mira.get("max_hp"))
+	# Spinning on the spot must not drag the party round: they hold their
+	# ground instead of mirroring every turn.
+	(mira as Node3D).global_position = (player as Node3D).global_position + Vector3(3.5, 0.1, 0)
+	await _seconds(0.3)
+	var before: Vector3 = (mira as Node3D).global_position
+	var hero_rig := player.get("rig") as Node3D
+	for k in 12:
+		hero_rig.rotation.y += PI * 0.5
+		await _frames(3)
+	_check((mira as Node3D).global_position.distance_to(before) < 1.5,
+		"a companion does not mirror the hero turning in place")
 	_pm.dismiss("mira")
 	await _frames(2)
 	_check(get_nodes_in_group("companions").is_empty(), "dismiss removes the companion")
@@ -1180,6 +1209,23 @@ func _combat_and_loot_tests(player: Node) -> void:
 
 	player.call("toggle_lock")
 	_check(player.get("lock_target") == foe, "lock-on picks the foe in front")
+	# Ilsa's taunt: the foe turns from the nearer hero onto her.
+	_pm.recruit("ilsa")
+	await _frames(2)
+	var ilsa: Node3D = null
+	for c4 in _pm.active_companions():
+		if String(c4.get("companion_id")) == "ilsa":
+			ilsa = c4
+	if ilsa != null:
+		ilsa.set_physics_process(false)
+		ilsa.global_position = foe.global_position + Vector3(4.5, 0, 0)
+		ilsa.set("_skill_cd", 0.0)
+		ilsa.set("_target", foe)
+		ilsa.call("_use_skill")
+		_check(foe.call("_nearest_victim") == ilsa, "Ilsa's taunt pulls the foe onto her")
+	_pm.dismiss("ilsa")
+	await _frames(2)
+	_check(foe.call("_nearest_victim") == player, "the taunt ends with her")
 	player.call("toggle_lock")
 	_check(player.get("lock_target") == null, "pressing lock again lets go")
 

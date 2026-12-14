@@ -1419,7 +1419,10 @@ func _refresh_party(lvl: int, hp: float, max_hp: float) -> void:
 	for cid in PartyMan.recruited:
 		var cinfo := PartyMan.get_info(cid)
 		var cname := String(cinfo.get("name", cid))
-		var sub := String(cinfo.get("title", ""))
+		# Companions are always the hero's level.
+		var sub := "Lv %d  ·  %s" % [lvl, String(cinfo.get("title", ""))]
+		if cinfo.has("skill_name"):
+			sub += "  ·  " + String(cinfo["skill_name"])
 		var gear_lv := PartyMan.gear_level(cid)
 		if gear_lv > 0:
 			sub += ("  ·  " if sub != "" else "") + "gear +%d" % gear_lv
