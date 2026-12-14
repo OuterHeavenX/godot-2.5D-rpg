@@ -527,7 +527,10 @@ func _run() -> void:
 		player.global_position = Vector3(0, 0.1, 0)
 		_sg.apply_progress(far, player, get_first_node_in_group("skeleton_manager"))
 		await _frames(2)
-		_check(player.global_position.distance_to(spot[0]) < 0.5,
+		# Ground only: on the fen's raised causeway the hero settles onto
+		# the paving within a frame or two, half a metre up.
+		var got := Vector2(player.global_position.x, player.global_position.z)
+		_check(got.distance_to(Vector2(spot[0].x, spot[0].z)) < 0.5,
 			"a save in %s comes back there" % String(spot[1]))
 		_check(_sg.slot_summary(2).contains(String(spot[1])),
 			"the slot says %s" % String(spot[1]))
