@@ -236,9 +236,13 @@ func _refresh_items() -> void:
 		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_row.add_child(name_label)
-		if item.has("sell"):
-			var owned := UIStyle.label("x%d" % _player.item_count(String(item["sell"])), 15, UIStyle.MUTED)
-			name_row.add_child(owned)
+		var owned := _owned_text(item)
+		if owned != "":
+			var chip := PanelContainer.new()
+			chip.add_theme_stylebox_override("panel", UIStyle.chip(UIStyle.BLUE))
+			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			chip.add_child(UIStyle.label(owned, 14, UIStyle.BLUE.lightened(0.45)))
+			name_row.add_child(chip)
 		var desc := UIStyle.label(String(item["desc"]) if why == "" else "%s  ·  %s" % [item["desc"], why],
 			14, UIStyle.MUTED if why == "" else Color(0.95, 0.55, 0.5))
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -267,6 +271,32 @@ func _refresh_items() -> void:
 			keep = _close_btn
 		if focus_row >= 0 or not UIFocus.has_focus_inside(_shop_panel):
 			UIFocus.focus_first(_shop_panel, keep)
+
+## What the hero already has of a row's wares, or "" when it says nothing.
+func _owned_text(item: Dictionary) -> String:
+	if _player == null:
+		return ""
+	if item.has("sell"):
+		return "Have %d" % _player.item_count(String(item["sell"]))
+	if item.has("craft"):
+		return "Have %d" % _player.item_count(String(item["craft"]))
+	if item.has("weapon_type"):
+		var n := 0
+		for w in _player.get("weapons"):
+			if String(w.get("type", "")) == String(item["weapon_type"]):
+				n += 1
+		return "Have %d" % n
+	if item.has("gear"):
+		return "Now Lv %d" % PartyMan.gear_level(String(item["gear"]))
+	if item.has("cape_level"):
+		var lvc := int(_player.get("cape_level"))
+		return "Now Lv %d" % lvc if lvc > 0 else "None yet"
+	if item.has("hood_level"):
+		var lvh := int(_player.get("hood_level"))
+		return "Now Lv %d" % lvh if lvh > 0 else "None yet"
+	if String(item["name"]).begins_with("Potion"):
+		return "Have %d" % int(_player.get("potions"))
+	return ""
 
 func _update_gold_label() -> void:
 	if _player != null:

@@ -19,6 +19,13 @@ var _ice_mat: StandardMaterial3D
 var _dark_ice_mat: StandardMaterial3D
 var _crystal_mat: StandardMaterial3D
 var _glow_crystal_mat: StandardMaterial3D
+var _floor_mat: ShaderMaterial
+var _inlay_mat: ShaderMaterial
+var _pillar_mat: ShaderMaterial
+var _boulder_mat: ShaderMaterial
+var _snow_mat: ShaderMaterial
+var _rune_mat: StandardMaterial3D
+var _time := 0.0
 
 func _ready() -> void:
 	# Scenery sleeps while the hero is in another region.
@@ -33,6 +40,7 @@ func _ready() -> void:
 	_build_crystals()
 	_build_snow()
 	_build_light()
+	ArenaDressing.new(self, _rng).build()
 	_spawn_morvain()
 
 func _make_materials() -> void:
@@ -54,6 +62,16 @@ func _make_materials() -> void:
 	_glow_crystal_mat.emission = Color(0.35, 0.7, 1.0)
 	_glow_crystal_mat.emission_energy_multiplier = 1.5
 	_glow_crystal_mat.roughness = 0.2
+	# Textured stone and ice, in the land's own shaders. Flagstones under
+	# a skin of ice for the floor; black ice in the middle.
+	_floor_mat = LandMats.ground("paving", Color(0.50, 0.64, 0.80), Color(0.38, 0.51, 0.68), 3.2, 0.85).duplicate()
+	_floor_mat.set_shader_parameter("rough", 0.35)
+	_inlay_mat = LandMats.ground("rock", Color(0.17, 0.29, 0.47), Color(0.12, 0.21, 0.37), 7.0, 0.7).duplicate()
+	_inlay_mat.set_shader_parameter("rough", 0.18)
+	_inlay_mat.set_shader_parameter("normal_depth", 0.45)
+	_pillar_mat = LandMats.rock("paving", Color(0.40, 0.46, 0.58), Color(0.29, 0.34, 0.46), 1.7, 1.0, 0.3)
+	_boulder_mat = LandMats.rock("rock", Color(0.40, 0.44, 0.52), Color(0.29, 0.32, 0.40), 2.2, 1.0, 0.3)
+	_snow_mat = LandMats.rock("snow", Color(0.82, 0.86, 0.93), Color(0.68, 0.74, 0.84), 2.0, 0.8)
 
 func _build_ground() -> void:
 	var body := StaticBody3D.new()
@@ -68,7 +86,7 @@ func _build_ground() -> void:
 	dm.radial_segments = 48
 	disc.mesh = dm
 	disc.position = ARENA_CENTER + Vector3(0, -0.09, 0)
-	disc.material_override = _ice_mat
+	disc.material_override = _floor_mat
 	add_child(disc)
 	# Dark ice inlay ring for the arena look.
 	var inlay := MeshInstance3D.new()
@@ -79,7 +97,7 @@ func _build_ground() -> void:
 	im.radial_segments = 48
 	inlay.mesh = im
 	inlay.position = ARENA_CENTER + Vector3(0, -0.02, 0)
-	inlay.material_override = _dark_ice_mat
+	inlay.material_override = _inlay_mat
 	add_child(inlay)
 	# Collision: the whole disc is walkable (the shard ring keeps the
 	# player from the edge). A cylinder matches the mesh exactly.
@@ -102,7 +120,7 @@ func _build_corridor() -> void:
 		bm.size = Vector3(1.0, 3.0, 5.0)
 		wall.mesh = bm
 		wall.position = Vector3(sx * 3.5, 1.5, -271.5)
-		wall.material_override = _dark_ice_mat
+		wall.material_override = _pillar_mat
 		add_child(wall)
 		var cs := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
@@ -117,7 +135,7 @@ func _build_corridor() -> void:
 	fm.size = Vector3(CORRIDOR_HALF * 2.0, 0.3, 10.0)
 	floor_mi.mesh = fm
 	floor_mi.position = Vector3(0, -0.19, -274.0)
-	floor_mi.material_override = _ice_mat
+	floor_mi.material_override = _floor_mat
 	add_child(floor_mi)
 	var fcs := CollisionShape3D.new()
 	var fshape := BoxShape3D.new()
@@ -140,15 +158,41 @@ func _build_ring_wall() -> void:
 			continue
 		var pos := ARENA_CENTER + Vector3(dir.x * RING_RADIUS, 0, dir.y * RING_RADIUS)
 		var h := _rng.randf_range(1.6, 3.2)
+		# A spire of ice on a frost-split boulder, a lesser one leaning
+		# beside it: the ring reads as grown, not stacked.
+		var yaw := -ang + _rng.randf_range(-0.2, 0.2)
 		var shard := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(1.1, h, 0.7)
+		var sm := CylinderMesh.new()
+		sm.top_radius = _rng.randf_range(0.04, 0.16)
+		sm.bottom_radius = 0.62
+		sm.height = h + 0.9
+		sm.radial_segments = 5
+		sm.rings = 1
 		shard.mesh = sm
-		shard.position = pos + Vector3(0, h * 0.5, 0)
-		shard.rotation.y = -ang + _rng.randf_range(-0.2, 0.2)
-		shard.rotation.z = _rng.randf_range(-0.12, 0.12)
+		shard.position = pos + Vector3(0, (h + 0.9) * 0.5, 0)
+		shard.rotation = Vector3(_rng.randf_range(-0.1, 0.1), yaw, _rng.randf_range(-0.12, 0.12))
 		shard.material_override = _ice_mat if i % 3 else _dark_ice_mat
 		add_child(shard)
+		var side := MeshInstance3D.new()
+		var sm2 := CylinderMesh.new()
+		sm2.top_radius = 0.02
+		sm2.bottom_radius = 0.3
+		sm2.height = h * 0.55
+		sm2.radial_segments = 5
+		sm2.rings = 1
+		side.mesh = sm2
+		var off := Vector3(cos(ang + 1.57), 0, sin(ang + 1.57)) * _rng.randf_range(-0.7, 0.7)
+		side.position = pos + off + Vector3(0, h * 0.25, 0)
+		side.rotation = Vector3(_rng.randf_range(-0.35, 0.35), yaw, _rng.randf_range(-0.35, 0.35))
+		side.material_override = _crystal_mat
+		add_child(side)
+		var rock := MeshInstance3D.new()
+		rock.mesh = LandMats.stone_mesh(900 + i, 6)
+		rock.material_override = _boulder_mat
+		rock.position = pos + Vector3(0, -0.15, 0)
+		rock.rotation.y = yaw
+		rock.scale = Vector3(1.9, 0.9, 1.5)
+		add_child(rock)
 		var cs := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = Vector3(1.2, h, 0.9)
@@ -258,6 +302,12 @@ func _build_light() -> void:
 	light.shadow_enabled = false
 	light.position = ARENA_CENTER + Vector3(0, 7, 0)
 	add_child(light)
+
+func _process(delta: float) -> void:
+	# The runes breathe, slowly, like something under the ice.
+	if _rune_mat != null:
+		_time += delta
+		_rune_mat.emission_energy_multiplier = 1.0 + 0.45 * sin(_time * 1.3)
 
 func _spawn_morvain() -> void:
 	var morvain := MorvainScene.instantiate()
