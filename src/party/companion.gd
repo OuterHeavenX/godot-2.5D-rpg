@@ -191,6 +191,8 @@ var _dodge_timer := 0.0
 var _dodge_dir := Vector3.ZERO
 var _orbit := 1.0
 var _orbit_timer := 0.0
+var _foe_cache: Array = []
+var _foe_cache_t := 0.0
 
 func _play(clip: StringName) -> void:
 	if _anim != null and _anim.has_animation(clip):
@@ -209,6 +211,7 @@ func _play_first(clips: Array) -> void:
 
 func _physics_process(delta: float) -> void:
 	_level_check -= delta
+	_foe_cache_t -= delta
 	if _level_check <= 0.0:
 		_level_check = 1.0
 		sync_level()
@@ -305,14 +308,31 @@ func _try_heal() -> void:
 func _player() -> Node3D:
 	return get_tree().get_first_node_in_group("player") as Node3D
 
+## Living, awake foes near the party. Rebuilt a few times a second rather
+## than every call: the world holds hundreds of sleeping foes and walking
+## the whole group several times a frame per companion cost real frames.
 func _foes() -> Array:
-	var out: Array = []
+	if _foe_cache_t > 0.0:
+		var live: Array = []
+		for n in _foe_cache:
+			if is_instance_valid(n) and not bool(n.get("dead")):
+				live.append(n)
+		return live
+	_foe_cache_t = 0.25
+	_foe_cache = []
+	var p := _player()
+	var centre := p.global_position if p != null else global_position
 	for e in get_tree().get_nodes_in_group("skeletons"):
 		var n := e as Node3D
-		if n == null or n == self or bool(n.get("dead")) or not n.is_visible_in_tree():
+		if n == null or n == self or not n.is_visible_in_tree():
 			continue
-		out.append(n)
-	return out
+		if centre.distance_squared_to(n.global_position) > 900.0 \
+				and global_position.distance_squared_to(n.global_position) > 900.0:
+			continue
+		if bool(n.get("dead")):
+			continue
+		_foe_cache.append(n)
+	return _foe_cache.duplicate()
 
 func _foe_within(at: Vector3, r: float) -> bool:
 	for n in _foes():

@@ -42,6 +42,7 @@ var _portals: Array[Area3D] = []
 ## without this the prompt came straight back on the same button, and a
 ## second press sent them down again.
 var _portal_armed := true
+var _landing := Vector3.INF
 var _voyage: Voyage
 
 func _ready() -> void:
@@ -183,10 +184,16 @@ func _update_portals() -> void:
 			}
 			break
 	if not _portal_armed:
-		# Re-arm once the hero has walked off the shaft mouth.
-		if not inside:
+		# Re-arm once the hero has walked off the spot they landed on (or
+		# out of every portal): leaving the area is not always seen on the
+		# exact frame it happens, and a jump straight to another portal
+		# must not stay dead.
+		var moved := _player != null and _landing != Vector3.INF \
+			and _player.global_position.distance_to(_landing) > 2.5
+		if not inside or moved:
 			_portal_armed = true
-		found = {}
+		else:
+			found = {}
 	if found.is_empty():
 		if not _near_portal.is_empty():
 			_near_portal = {}
@@ -203,6 +210,7 @@ func _use_portal() -> void:
 	var target: Vector3 = _near_portal["target"]
 	var voyage: Array = _near_portal.get("voyage", [])
 	_near_portal = {}
+	_landing = target
 	if not voyage.is_empty():
 		_portal_armed = false
 		_hide_prompt()

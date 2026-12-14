@@ -36,6 +36,14 @@ func _frames(n: int) -> void:
 func _seconds(s: float) -> void:
 	await create_timer(s).timeout
 
+## Wait (up to a few seconds) for the doors to offer a portal prompt, so a
+## slow machine is not failed for being slow.
+func _await_portal(doors: Node) -> void:
+	for i in 240:
+		if not (doors.get("_near_portal") as Dictionary).is_empty():
+			return
+		await process_frame
+
 ## Turning in a guardian's quest puts a story card up and pauses the tree.
 ## Tests read the card as "did it appear", then clear it.
 func _clear_story_card() -> bool:
@@ -1046,6 +1054,7 @@ func _run() -> void:
 		"the open well drops the hero into the vault")
 	player.global_position = SunkenVault.ENTRY + Vector3(0, 0, -3.2)
 	await _seconds(0.4)
+	await _await_portal(shaft)
 	shaft.call("_on_enter_pressed")
 	await _frames(2)
 	_check(Regions.at_pos(player.global_position) == Regions.TOWN,
@@ -1108,6 +1117,7 @@ func _act_two_tests(player: CharacterBody3D, doors: Node) -> void:
 	player.global_position = dock.BOARD + Vector3(0, 0.1, 0)
 	await _seconds(0.5)
 	_check(player.global_position.y > -0.5, "the jetty holds the hero up")
+	await _await_portal(doors)
 	doors.call("_on_enter_pressed")
 	await _frames(2)
 	_check(bool(doors.call("is_sailing")), "boarding starts the voyage")
@@ -1130,6 +1140,7 @@ func _act_two_tests(player: CharacterBody3D, doors: Node) -> void:
 	_check(quill, "the harbormaster keeps the quay")
 	player.global_position = port.BOARD + Vector3(0, 0.1, 0)
 	await _seconds(0.4)
+	await _await_portal(doors)
 	doors.call("_on_enter_pressed")
 	await _frames(2)
 	guard = 0
