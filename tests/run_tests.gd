@@ -333,6 +333,19 @@ func _run() -> void:
 		await _frames(3)
 	_check((mira as Node3D).global_position.distance_to(before) < 1.5,
 		"a companion does not mirror the hero turning in place")
+	# In town they keep to the hero's heel rather than roaming.
+	var was_at := (player as Node3D).global_position
+	var town_spot := Vector3(0, 0.1, 6)
+	(player as Node3D).global_position = town_spot
+	_pm.teleport_with(town_spot)
+	await _seconds(0.3)
+	(mira as Node3D).global_position = town_spot + Vector3(5.0, 0.1, 0)
+	await _seconds(2.0)
+	_check((mira as Node3D).global_position.distance_to(town_spot) < 3.6,
+		"in town a companion walks at the hero's heel")
+	(player as Node3D).global_position = was_at
+	_pm.teleport_with(was_at)
+	await _seconds(0.3)
 	_pm.dismiss("mira")
 	await _frames(2)
 	_check(get_nodes_in_group("companions").is_empty(), "dismiss removes the companion")

@@ -192,6 +192,7 @@ var _dodge_dir := Vector3.ZERO
 var _orbit := 1.0
 var _orbit_timer := 0.0
 var _foe_cache: Array = []
+var _trail: Array = []
 var _foe_cache_t := 0.0
 
 func _play(clip: StringName) -> void:
@@ -267,6 +268,15 @@ func _track_hero(delta: float) -> void:
 	var p := _player()
 	if p == null:
 		return
+	# Breadcrumbs of where the hero has actually walked. A jump (door,
+	# portal, respawn) starts a fresh trail.
+	var hp3 := p.global_position
+	if _trail.is_empty() or _trail[-1].distance_to(hp3) > 6.0:
+		_trail = [hp3]
+	elif _trail[-1].distance_to(hp3) > 0.5:
+		_trail.append(hp3)
+		if _trail.size() > 40:
+			_trail.pop_front()
 	var pv: Vector3 = p.get("velocity")
 	pv.y = 0.0
 	if pv.length() > 1.5:
@@ -389,25 +399,38 @@ func _follow(delta: float) -> void:
 		_walk_to(_hold_pos, 0.6, delta)
 		return
 	var gap := Vector2(hero.x - global_position.x, hero.z - global_position.z).length()
-	# Left far behind (walls, the bridge, a gate) or wedged on a corner:
-	# catch up at once rather than pathfind.
-	if gap > CATCH_UP_DISTANCE or _stuck_timer > 1.5:
-		var side := _hero_dir.cross(Vector3.UP) * _slot_side
-		global_position = hero - _hero_dir * 2.0 + side * 1.4 + Vector3(0, 0.1, 0)
+	# Left far behind, or wedged for good on something the trail could not
+	# get them round: catch up at once rather than pathfind.
+	if gap > CATCH_UP_DISTANCE or (_stuck_timer > 1.5 and gap > 4.0):
+		var back := _trail_point(hero)
+		global_position = back + Vector3(0, 0.1, 0)
 		velocity = Vector3.ZERO
 		_stuck_timer = 0.0
 		_wander_to = Vector3.INF
 		return
 	var pv: Vector3 = player.get("velocity")
-	var hero_moving := Vector2(pv.x, pv.z).length() > 1.5
-	if gap > LEASH or (hero_moving and gap > 3.6):
-		# Trail behind and off to their own side of the hero.
-		var side := _hero_dir.cross(Vector3.UP) * _slot_side
-		var spot := hero - _hero_dir * 2.4 + side * 1.6
+	var hero_speed := Vector2(pv.x, pv.z).length()
+	var hero_moving := hero_speed > 1.5
+	var town := _in_town()
+	# In town they walk at the hero's heel; out in the wilds they keep a
+	# looser leash and do their own thing until the hero moves on.
+	var trail_gap := 2.8 if town else LEASH
+	if gap > trail_gap or (hero_moving and gap > (2.4 if town else 3.6)):
 		_wander_to = Vector3.INF
-		_walk_to(spot, 0.8, delta, Vector2(pv.x, pv.z).length())
+		if _stuck_timer > 1.0 and gap <= 4.0:
+			# Close enough and blocked (by a friend, a post): just wait.
+			_halt(delta)
+			_face_toward(hero, delta)
+			return
+		# Walk the hero's own footsteps: whatever path they took is clear,
+		# where a spot "behind" them may be inside a wall.
+		_walk_to(_trail_point(hero), 0.6, delta, hero_speed)
 		return
-	if gap < COMFORT:
+	if town:
+		_halt(delta)
+		_face_toward(hero, delta)
+		return
+	if gap < COMFORT and _stuck_timer < 0.6:
 		# Too close: give the hero some room.
 		var away := global_position - hero
 		away.y = 0.0
@@ -416,10 +439,12 @@ func _follow(delta: float) -> void:
 		_walk_to(global_position + away.normalized() * 1.5, 0.3, delta)
 		return
 	# Inside the leash with nothing to fight: their own time. Now and then
-	# they wander a few steps, look about, or turn to keep an eye out.
+	# they wander a few steps, look about, or turn to keep an eye out. A
+	# wander that runs into something is simply given up.
 	if _wander_to != Vector3.INF:
-		if _walk_to(_wander_to, 0.4, delta, 0.0, 0.55):
+		if _walk_to(_wander_to, 0.4, delta, 0.0, 0.55) or _stuck_timer > 0.5:
 			_wander_to = Vector3.INF
+			_stuck_timer = 0.0
 		return
 	_halt(delta)
 	_idle_timer -= delta
@@ -435,6 +460,34 @@ func _follow(delta: float) -> void:
 			if _model != null:
 				_model.rotation.y += randf_range(-1.6, 1.6)
 
+## Emberfell, Saltmere and the insides of buildings.
+func _in_town() -> bool:
+	var p := _player()
+	if p == null:
+		return false
+	var r := Regions.at_pos(p.global_position)
+	return r == Regions.TOWN or r == Regions.PORT
+
+## A point on the hero's recent path, a couple of metres back (further for
+## the second companion, so they walk in single file rather than collide).
+func _trail_point(hero: Vector3) -> Vector3:
+	var want := 2.0 + 1.3 * float(maxi(PartyMan.active.find(companion_id), 0))
+	var walked := 0.0
+	var prev := hero
+	for i in range(_trail.size() - 1, -1, -1):
+		var c: Vector3 = _trail[i]
+		walked += prev.distance_to(c)
+		if walked >= want:
+			return c
+		prev = c
+	return _trail[0] if not _trail.is_empty() else hero - _hero_dir * want
+
+func _face_toward(at: Vector3, delta: float) -> void:
+	var to := at - global_position
+	to.y = 0.0
+	if to.length() > 0.3:
+		_face(to.normalized(), delta)
+
 ## Walk toward a point. Returns true once there.
 func _walk_to(spot: Vector3, arrive: float, delta: float, hero_speed := 0.0, pace_mult := 1.0) -> bool:
 	var to := spot - global_position
@@ -444,22 +497,24 @@ func _walk_to(spot: Vector3, arrive: float, delta: float, hero_speed := 0.0, pac
 		return true
 	var dir := to.normalized()
 	var pace := _move_speed * pace_mult
-	if to.length() > 2.0 and hero_speed > 0.0:
+	if to.length() > 1.5 and hero_speed > 0.0:
 		pace = maxf(pace, hero_speed * 1.08)
 	velocity.x = dir.x * pace
 	velocity.z = dir.z * pace
 	_face(dir, delta)
 	_play_first(RUN_CLIPS if pace > 5.0 else WALK_CLIPS)
-	if to.length() > 3.0 and get_real_velocity().length() < 0.3:
+	# Pushing and not getting anywhere: a wall, a cart, a corner.
+	var real := get_real_velocity()
+	if Vector2(real.x, real.z).length() < pace * 0.3:
 		_stuck_timer += delta
 	else:
-		_stuck_timer = 0.0
+		_stuck_timer = maxf(0.0, _stuck_timer - delta * 2.0)
 	return false
 
 func _halt(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, 20.0 * delta)
 	velocity.z = move_toward(velocity.z, 0.0, 20.0 * delta)
-	_stuck_timer = 0.0
+	_stuck_timer = maxf(0.0, _stuck_timer - delta)
 	if _anim != null and (_anim.current_animation in WALK_CLIPS or _anim.current_animation in RUN_CLIPS):
 		_play("Idle")
 
