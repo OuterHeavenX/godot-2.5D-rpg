@@ -42,6 +42,7 @@ var _portals: Array[Area3D] = []
 ## without this the prompt came straight back on the same button, and a
 ## second press sent them down again.
 var _portal_armed := true
+var _voyage: Voyage
 
 func _ready() -> void:
 	add_to_group("doors")
@@ -50,6 +51,9 @@ func _ready() -> void:
 	_build_doors()
 	_build_portals()
 	_build_prompt()
+	_voyage = Voyage.new()
+	add_child(_voyage)
+	_voyage.arrived.connect(_on_voyage_arrived)
 
 ## The door prompt steps aside while a menu or the shop is up.
 func _notification(what: int) -> void:
@@ -135,8 +139,15 @@ func _build_portals() -> void:
 	_build_portal(SunkenVault.ENTRY + Vector3(0, 0, -3.2),
 		"Climb back up to Emberfell?",
 		VillageLayout.WELL_POS + Vector3(0, 0.1, 5.2), "")
+	# The Grey Gull, both ends of her run. Sailing is a portal with a
+	# voyage played over the jump.
+	_build_portal(ShipDock.BOARD, "Board the Grey Gull for Saltmere?", Saltmere.ARRIVE, Regions.PORT,
+		["SALTMERE", "Three days west over the grey sea, with the wind behind you."])
+	_build_portal(Saltmere.BOARD, "Sail home to Emberfell?", ShipDock.ARRIVE, "",
+		["EMBERFELL", "Three days east, up the black water to the old jetty."])
 
-func _build_portal(at: Vector3, label: String, target: Vector3, needs: String) -> void:
+func _build_portal(at: Vector3, label: String, target: Vector3, needs: String,
+		voyage: Array = []) -> void:
 	var area := Area3D.new()
 	area.position = at + Vector3(0, 1.0, 0)
 	var col := CollisionShape3D.new()
@@ -147,6 +158,7 @@ func _build_portal(at: Vector3, label: String, target: Vector3, needs: String) -
 	area.set_meta("label", label)
 	area.set_meta("target", target)
 	area.set_meta("needs", needs)
+	area.set_meta("voyage", voyage)
 	add_child(area)
 	_portals.append(area)
 
@@ -167,6 +179,7 @@ func _update_portals() -> void:
 			found = {
 				"label": String(area.get_meta("label")),
 				"target": area.get_meta("target"),
+				"voyage": area.get_meta("voyage", []),
 			}
 			break
 	if not _portal_armed:
@@ -183,12 +196,19 @@ func _update_portals() -> void:
 	if _near_portal.is_empty() or String(_near_portal["label"]) != String(found["label"]):
 		_near_portal = found
 		_show_prompt(String(found["label"]))
-		_prompt_button.text = _button_text("CLIMB")
+		_prompt_button.text = _button_text("SAIL" if not (found["voyage"] as Array).is_empty() else "CLIMB")
 
 ## Down the shaft, or back up it. The party comes along.
 func _use_portal() -> void:
 	var target: Vector3 = _near_portal["target"]
+	var voyage: Array = _near_portal.get("voyage", [])
 	_near_portal = {}
+	if not voyage.is_empty():
+		_portal_armed = false
+		_hide_prompt()
+		_prompt_button.text = _button_text("ENTER")
+		_voyage.sail(String(voyage[0]), String(voyage[1]), _land_at.bind(target))
+		return
 	_portal_armed = false
 	_hide_prompt()
 	_prompt_button.text = _button_text("ENTER")
@@ -201,6 +221,23 @@ func _use_portal() -> void:
 	var regions := get_tree().get_first_node_in_group("region_runtime")
 	if regions != null and regions.has_method("sync_now"):
 		regions.sync_now()
+
+## The far end of a voyage, reached in the dark of the crossing.
+func _land_at(target: Vector3) -> void:
+	_player.global_position = target
+	PartyMan.teleport_with(target + Vector3(1.2, 0.0, 0.0))
+	_snap_camera()
+	var regions := get_tree().get_first_node_in_group("region_runtime")
+	if regions != null and regions.has_method("sync_now"):
+		regions.sync_now()
+
+func _on_voyage_arrived() -> void:
+	# A new shore is worth a save: a crash on arrival should not put the
+	# hero back on the other side of the sea.
+	get_tree().call_group("autosave", "save_now", "Progress saved")
+
+func is_sailing() -> bool:
+	return _voyage != null and _voyage.is_sailing()
 
 func _build_prompt() -> void:
 	# Own canvas layer: above the vignette (5), below dialogue/shop (10+).

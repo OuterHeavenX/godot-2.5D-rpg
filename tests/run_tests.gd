@@ -1022,6 +1022,7 @@ func _run() -> void:
 	_check(Regions.at_pos(player.global_position) == Regions.TOWN,
 		"the stair climbs back to Emberfell")
 	_check(_qm.region_unlocked(Regions.NORTH), "regions already opened stay open")
+	await _act_two_tests(player, shaft)
 
 	# ---- Combat, foes and loot -------------------------------------
 	await _combat_and_loot_tests(player)
@@ -1057,6 +1058,67 @@ func _stat_for(key: String) -> String:
 
 ## Stamina pips, the combo, heavy blows, perfect dodges, lock-on, poise,
 ## elites, weapon drops and the weapon bag's save.
+## Act Two: the ship to Saltmere and back. ShipDock and Saltmere name the
+## autoloads, so they are loaded by path rather than by class name.
+func _act_two_tests(player: CharacterBody3D, doors: Node) -> void:
+	print("== act two")
+	var start := player.global_position
+	var dock = load("res://src/world/ship_dock.gd")
+	var port = load("res://src/world/saltmere.gd")
+	_check(Regions.at(-1200, 0) == Regions.PORT, "Saltmere lies far to the west")
+	_check(Regions.in_land2(Vector3(-1200, 0, 20)), "Saltmere counts as the second land")
+	_check(not Regions.in_land2(Vector3(0, 0, 0)), "Emberfell is not the second land")
+	_check(not _qm.region_unlocked(Regions.PORT), "no ship sails while the Hollow Crown stands")
+	_check(QuestDB.QUESTS.any(func(q): return q.get("id", "") == "a_sail_on_black_water"),
+		"Act Two opens with a quest")
+	_qm.mark_boss_slain("hollow")
+	await _frames(3)
+	_check(_qm.region_unlocked(Regions.PORT), "the Hollow Crown's fall opens the sea road")
+	var ship_dock := get_first_node_in_group("ship_dock")
+	_check(ship_dock != null and _has_ship(ship_dock), "the Grey Gull ties up at the jetty")
+	player.global_position = dock.BOARD + Vector3(0, 0.1, 0)
+	await _seconds(0.5)
+	_check(player.global_position.y > -0.5, "the jetty holds the hero up")
+	doors.call("_on_enter_pressed")
+	await _frames(2)
+	_check(bool(doors.call("is_sailing")), "boarding starts the voyage")
+	var guard := 0
+	while bool(doors.call("is_sailing")) and guard < 900:
+		await process_frame
+		guard += 1
+	_check(not paused, "the voyage hands the game back")
+	_check(Regions.at_pos(player.global_position) == Regions.PORT, "the voyage lands in Saltmere")
+	var town := get_first_node_in_group("saltmere")
+	_check(town != null and bool(town.call("is_built")), "Saltmere is built on arrival")
+	await _seconds(0.5)
+	_check(player.global_position.y > -0.5, "Saltmere's quay holds the hero up")
+	_check(bool(port.is_walkable(port.ARRIVE)), "the landing spot is walkable")
+	_check(not bool(port.is_walkable(port.ORIGIN + Vector3(0, 0, 80))), "the open sea is not")
+	var quill := false
+	for v in get_nodes_in_group("villagers"):
+		if str(v.get("npc_name")) == "Harbormaster Quill" and Regions.in_land2(v.global_position):
+			quill = true
+	_check(quill, "the harbormaster keeps the quay")
+	player.global_position = port.BOARD + Vector3(0, 0.1, 0)
+	await _seconds(0.4)
+	doors.call("_on_enter_pressed")
+	await _frames(2)
+	guard = 0
+	while bool(doors.call("is_sailing")) and guard < 900:
+		await process_frame
+		guard += 1
+	_check(player.global_position.distance_to(dock.ARRIVE) < 2.0, "the Grey Gull sails home to Emberfell")
+	# Back where the hero stood, clear of the lake and anything in it.
+	player.global_position = start
+	player.set("hp", player.get("max_hp"))
+	await _seconds(1.0)
+
+func _has_ship(n: Node) -> bool:
+	for c in n.get_children():
+		if c.get_script() != null and str(c.get_script().resource_path).ends_with("ship_model.gd"):
+			return true
+	return false
+
 func _combat_and_loot_tests(player: Node) -> void:
 	# The orbit camera: "up" runs away from the lens, wherever it is.
 	var cam := get_first_node_in_group("camera_rig")

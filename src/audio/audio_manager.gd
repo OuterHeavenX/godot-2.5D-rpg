@@ -16,10 +16,11 @@ const MUSIC := {
 	"ash": "res://src/audio/music/ash_highlands.wav",
 	"mire": "res://src/audio/music/mire_drone.wav",
 	"vault": "res://src/audio/music/vault_deep.wav",
+	"harbor": "res://src/audio/music/harbor_tide.wav",
 	"boss": "res://src/audio/music/boss_drums.wav",
 }
 const MUSIC_DB := {"village": -16.0, "north": -14.0, "ash": -15.0,
-	"mire": -15.0, "vault": -14.0, "boss": -13.0}
+	"mire": -15.0, "vault": -14.0, "harbor": -15.0, "boss": -13.0}
 const CROSSFADE := 2.5
 const BOSS_RANGE := 30.0
 ## The boss theme, once playing, holds until the hero is this far off, so

@@ -339,6 +339,16 @@ func tracker_text() -> String:
 ## World position of the tracked objective for the minimap arrow, or null:
 ## the first active quest's target, else the giver of a quest ready to turn in.
 func objective_position() -> Variant:
+	var at: Variant = _objective_spot()
+	if at == null or not _player_ok():
+		return at
+	# Over the sea: point at the ship that goes there, not across the water.
+	var here := Regions.in_land2(_player.global_position)
+	if Regions.in_land2(at as Vector3) != here:
+		return Saltmere.BOARD if here else ShipDock.BOARD
+	return at
+
+func _objective_spot() -> Variant:
 	var active_id := ""
 	var complete_id := ""
 	for qid in QuestDB.quest_ids():
@@ -388,12 +398,25 @@ func objective_position() -> Variant:
 	return null
 
 func _npc_position(npc_name: String) -> Variant:
+	# Captain Brisa stands at both ends of her run: prefer the one on the
+	# hero's side of the sea.
+	var found: Variant = null
+	var here := _player_ok() and Regions.in_land2(_player.global_position)
 	for n in get_tree().get_nodes_in_group("villagers"):
-		if String(n.get("npc_name")) == npc_name and (n as Node3D).global_position.x < 400.0:
-			return (n as Node3D).global_position
-	return null
+		var p := (n as Node3D).global_position
+		if String(n.get("npc_name")) != npc_name or p.x > 400.0:
+			continue
+		if Regions.in_land2(p) == here:
+			return p
+		found = p
+	if found == null and npc_name in _LAND2_PEOPLE and not here:
+		# Saltmere is only built once visited: its people still have a place.
+		return Saltmere.BOARD
+	return found
 
 # ---------------------------------------------------------------- save
+
+const _LAND2_PEOPLE := ["Harbormaster Quill", "Ysolde", "Sister Lark", "Tamsin", "Fisher Ode", "Nessa", "Torvald", "Dalla", "Old Gull"]
 
 func get_save_data() -> Dictionary:
 	var states := {}

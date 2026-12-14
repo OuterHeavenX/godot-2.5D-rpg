@@ -61,6 +61,8 @@ func _draw() -> void:
 		_draw_deep(c, s)
 	if _near(Regions.TOWN, c):
 		_draw_town(c, s)
+	if _near(Regions.PORT, c):
+		_draw_port(c, s)
 	_draw_actors(c, s, mid, r)
 	# What the camera sees: a faint wedge from the hero.
 	var cam := get_tree().get_first_node_in_group("camera_rig")
@@ -102,6 +104,12 @@ func _draw_south(c: Vector3, s: float) -> void:
 	_rect(IslandLake.BRIDGE_X0, IslandLake.BRIDGE_Z - IslandLake.BRIDGE_W * 0.5,
 		IslandLake.BRIDGE_X1, IslandLake.BRIDGE_Z + IslandLake.BRIDGE_W * 0.5,
 		Color(0.45, 0.32, 0.2), c, s)
+	_rect(ShipDock.JETTY_X0, ShipDock.JETTY_Z - ShipDock.JETTY_W * 0.5,
+		ShipDock.JETTY_X1, ShipDock.JETTY_Z + ShipDock.JETTY_W * 0.5,
+		Color(0.45, 0.32, 0.2), c, s)
+	if get_node("/root/QuestMan").region_unlocked(Regions.PORT):
+		_rect(ShipDock.SHIP_POS.x - 8.0, ShipDock.SHIP_POS.z - 2.2,
+			ShipDock.SHIP_POS.x + 8.0, ShipDock.SHIP_POS.z + 2.2, Color(0.55, 0.42, 0.28), c, s)
 
 ## The northern wilds: Grimholt and the frozen arena.
 func _draw_north(c: Vector3, s: float) -> void:
@@ -163,6 +171,41 @@ func _draw_deep(c: Vector3, s: float) -> void:
 		var cc := SunkenVault.chamber_center(i)
 		_rect(cc.x - SunkenVault.CHAMBER_HALF, cc.z - SunkenVault.CHAMBER_HALF,
 			cc.x + SunkenVault.CHAMBER_HALF, cc.z + SunkenVault.CHAMBER_HALF, stone, c, s)
+
+## Saltmere: the sea, the shelf of the town, its quay, piers and houses,
+## the lighthouse rock and the Grey Gull at the long pier.
+func _draw_port(c: Vector3, s: float) -> void:
+	var o := Saltmere.ORIGIN
+	var h := Saltmere.HALF
+	_rect(o.x - 300.0, o.z + Saltmere.QUAY_Z, o.x + 300.0, o.z + 400.0, Color(0.05, 0.12, 0.25, 0.9), c, s)
+	_rect(o.x - h, o.z + Saltmere.NORTH_Z, o.x + h, o.z + Saltmere.QUAY_Z, Color(0.24, 0.22, 0.18, 0.9), c, s)
+	_rect(o.x - h, o.z + Saltmere.QUAY_Z - 6.0, o.x + h, o.z + Saltmere.QUAY_Z, Color(0.34, 0.33, 0.31), c, s)
+	var wood := Color(0.45, 0.32, 0.2)
+	_rect(o.x - Saltmere.PIER_HALF, o.z + Saltmere.QUAY_Z, o.x + Saltmere.PIER_HALF, o.z + Saltmere.PIER_END, wood, c, s)
+	var fx := o.x + Saltmere.FISH_PIER.x
+	_rect(fx - Saltmere.FISH_HALF, o.z + Saltmere.QUAY_Z, fx + Saltmere.FISH_HALF, o.z + Saltmere.FISH_PIER.y, wood, c, s)
+	var ship := o + Saltmere.SHIP_LOCAL
+	_rect(ship.x - 2.2, ship.z - 8.0, ship.x + 2.2, ship.z + 8.0, Color(0.55, 0.42, 0.28), c, s)
+	draw_circle(_to_map(o.x + Saltmere.PLAZA.x, o.z + Saltmere.PLAZA.z, c, s),
+		Saltmere.PLAZA_R * s, Color(0.32, 0.31, 0.30))
+	for b in Saltmere.BUILDINGS:
+		_building(o + b[1], b[2] * Saltmere.BUILDING_SCALE, c, s)
+	var lh := o + Saltmere.LIGHTHOUSE
+	draw_circle(_to_map(lh.x, lh.z, c, s), Saltmere.LIGHTHOUSE_R * s, Color(0.42, 0.40, 0.37))
+	draw_circle(_to_map(lh.x, lh.z, c, s), 2.0 * s,
+		Color(1.0, 0.85, 0.45) if Saltmere.lighthouse_lit() else Color(0.8, 0.8, 0.78))
+	# The shelf's edge, with the four shut roads marked in red.
+	var wall := Color(0.6, 0.6, 0.65, 0.9)
+	_line(o.x - h, o.z + Saltmere.NORTH_Z, o.x + h, o.z + Saltmere.NORTH_Z, wall, c, s)
+	_line(o.x - h, o.z + Saltmere.NORTH_Z, o.x - h, o.z + Saltmere.QUAY_Z, wall, c, s)
+	_line(o.x + h, o.z + Saltmere.NORTH_Z, o.x + h, o.z + Saltmere.QUAY_Z, wall, c, s)
+	for road in Saltmere.ROADS:
+		var rc: Vector3 = o + road[1]
+		var hw := Saltmere.ROAD_HALF
+		if bool(road[2]):
+			_line(rc.x - hw, rc.z, rc.x + hw, rc.z, Color(0.85, 0.3, 0.25), c, s)
+		else:
+			_line(rc.x, rc.z - hw, rc.x, rc.z + hw, Color(0.85, 0.3, 0.25), c, s)
 
 ## Emberfell itself: the plaza, its buildings and its four gated walls.
 func _draw_town(c: Vector3, s: float) -> void:

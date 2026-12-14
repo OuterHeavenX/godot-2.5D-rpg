@@ -28,6 +28,8 @@ static func is_on_bridge_path(x: float, z: float) -> bool:
 ## Push a world position out of the water and off the bridge (wild dead).
 static func keep_out_of_water(p: Vector3) -> Vector3:
 	var v := Vector2(p.x, p.z)
+	if ShipDock.is_on_jetty(v.x, v.y, 1.5):
+		v.x = ShipDock.JETTY_X0 - 2.0
 	if is_on_bridge_path(v.x, v.y):
 		v.y = BRIDGE_Z - BRIDGE_W * 0.5 - 1.6
 	if is_in_water(v.x, v.y, 0.4):
@@ -203,7 +205,8 @@ func _build_shore_collision() -> void:
 	# Mainland shore: a line of blockers with a gap at the bridge.
 	var z := WATER_Z0
 	while z <= WATER_Z1:
-		if absf(z - BRIDGE_Z) > 2.8:
+		# Gaps for the bridge and for the old jetty (see ShipDock).
+		if absf(z - BRIDGE_Z) > 2.8 and absf(z - ShipDock.JETTY_Z) > 2.8:
 			var col := CollisionShape3D.new()
 			var box := BoxShape3D.new()
 			box.size = Vector3(1.4, 3.0, 3.8)

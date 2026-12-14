@@ -13,6 +13,11 @@ extends RefCounted
 ##   west   the Ashen Highlands  -> Kael       opens when Morvain falls
 ##   east   the Mirefen          -> Gholl      opens when Kael falls
 ##   deep   the Sunken Vault     -> the Crown  opens when Gholl falls
+##
+## Act Two lies over the sea, far to the west of the first land (see
+## LAND2_X), reached by ship from the black water once the Crown is gone:
+##
+##   port   Saltmere, the new hub               opens when the Crown falls
 
 const TOWN := "town"
 const SOUTH := "south"
@@ -20,9 +25,19 @@ const NORTH := "north"
 const WEST := "west"
 const EAST := "east"
 const DEEP := "deep"
+const PORT := "port"
+
+## Act Two's land is built this far west of the first: well past the fog
+## and the backdrop's mountains, so neither land can see the other.
+const LAND2_X := -1200.0
+## Anything west of this belongs to Act Two.
+const LAND2_EDGE := -900.0
+## Where the ship sets the hero down in Saltmere; also where a fall or a
+## death over there puts them back.
+const LAND2_LANDING := Vector3(LAND2_X, 0.1, 46.0)
 
 ## The spokes in the order the story opens them.
-const ORDER := [SOUTH, NORTH, WEST, EAST, DEEP]
+const ORDER := [SOUTH, NORTH, WEST, EAST, DEEP, PORT]
 
 ## Boss that must fall before a region opens ("" = open from the start).
 const UNLOCKED_BY := {
@@ -32,6 +47,7 @@ const UNLOCKED_BY := {
 	WEST: "morvain",
 	EAST: "kael",
 	DEEP: "gholl",
+	PORT: "hollow",
 }
 
 ## Banner shown when the hero crosses into a region.
@@ -42,6 +58,7 @@ const NAMES := {
 	WEST: "THE ASHEN HIGHLANDS",
 	EAST: "THE MIREFEN",
 	DEEP: "THE SUNKEN VAULT",
+	PORT: "SALTMERE",
 }
 
 ## Music track per region (see AudioMan.MUSIC).
@@ -52,6 +69,7 @@ const MUSIC := {
 	WEST: "ash",
 	EAST: "mire",
 	DEEP: "vault",
+	PORT: "harbor",
 }
 
 ## Told to the hero at a sealed gate.
@@ -60,6 +78,7 @@ const SEALED_LINES := {
 	WEST: "The west gate is barred. Morvain still walks the northern ice.",
 	EAST: "The east gate is barred. Kael still holds the highlands.",
 	DEEP: "The well is capped with old stone. Something below is still awake.",
+	PORT: "No ship sails the black water while the Crown still sits its throne.",
 }
 
 ## Rough extent of each region in the XZ plane, used to decide which
@@ -72,6 +91,7 @@ const BOUNDS := {
 	WEST: Rect2(-302, -32, 274, 64),
 	EAST: Rect2(28, -32, 274, 64),
 	DEEP: Rect2(-64, 176, 128, 208),
+	PORT: Rect2(LAND2_X - 60.0, -60.0, 120.0, 140.0),
 }
 
 ## Where a spoke begins, for gates and travel prompts.
@@ -90,6 +110,8 @@ const INTERIOR_X := 400.0
 static func at(x: float, z: float) -> String:
 	if x > INTERIOR_X:
 		return TOWN  # Inside a building: the hub, as far as the world cares.
+	if x < LAND2_EDGE:
+		return PORT
 	if z > 150.0:
 		return DEEP
 	if z > 30.0:
@@ -101,6 +123,10 @@ static func at(x: float, z: float) -> String:
 	if x > 30.0:
 		return EAST
 	return TOWN
+
+## True for a point in Act Two's land, over the sea.
+static func in_land2(p: Vector3) -> bool:
+	return p.x < LAND2_EDGE
 
 static func at_pos(p: Vector3) -> String:
 	return at(p.x, p.z)

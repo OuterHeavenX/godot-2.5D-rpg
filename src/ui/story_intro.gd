@@ -25,6 +25,19 @@ const INTRO_PANELS := [
 ## One interlude per guardian: the fight just won, and the gate it opened.
 ## Keyed by the quest whose turn-in plays it.
 const INTERLUDES := {
+	"a_sail_on_black_water": {
+		"banner": "ACT TWO: ACROSS THE GREY SEA",
+		"panels": [
+			{
+				"title": "ACT TWO",
+				"body": "The Crown was made. Somebody made it.\n\nVorgath took it from something older, and the songs say that something came from over the sea."
+			},
+			{
+				"title": "THE GREY GULL",
+				"body": "Captain Brisa's ship waits at the old jetty on the black water.\n\nWest lies Saltmere, a harbour town under the salt cliffs, where four roads have closed and a lighthouse has gone dark."
+			},
+		],
+	},
 	"the_drowned_tyrant": {
 		"banner": "CHAPTER TWO: THE NORTHERN ROAD",
 		"panels": [
@@ -94,7 +107,11 @@ const ENDING_PANELS := [
 	},
 	{
 		"title": "THE TRAVELER",
-		"body": "You came with a dagger and an empty purse.\n\nThe roads stay open, and there are still bones in the wilds for anyone who wants the practice.\n\nThank you for playing."
+		"body": "You came with a dagger and an empty purse.\n\nThe roads stay open, and there are still bones in the wilds for anyone who wants the practice."
+	},
+	{
+		"title": "END OF ACT ONE",
+		"body": "Three nights later, a ship comes up the black water where no ship has ever sailed.\n\nHer captain asks for you by name.\n\nSpeak with Old Fen."
 	},
 ]
 

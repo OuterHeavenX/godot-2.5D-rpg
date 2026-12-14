@@ -177,6 +177,11 @@ static func _region_name(pos: Vector3) -> String:
 			if pos.z > SunkenVault.THRONE_Z0:
 				return "The Throne"
 			return "The Sunken Vault"
+		Regions.PORT:
+			var l := pos - Saltmere.ORIGIN
+			if l.z > Saltmere.QUAY_Z:
+				return "Saltmere docks"
+			return "Saltmere"
 	return "Emberfell"
 
 static func last_saved(slot := current_slot) -> String:
@@ -309,7 +314,12 @@ static func apply_progress(d: Dictionary, player: Node, mgr: Node) -> void:
 	# Interiors are built far off the map at x>400; a save that landed in
 	# one (an old save, a bad load) comes back to the village square. Every
 	# real region sits well inside these bounds.
-	if absf(pos.x) > 320.0 or pos.z < -320.0 or pos.z > 390.0:
+	if Regions.in_land2(pos):
+		# Act Two's land: anywhere off its shelf and piers comes back to
+		# the foot of Saltmere's pier.
+		if not Saltmere.is_walkable(pos):
+			pos = Saltmere.ARRIVE
+	elif absf(pos.x) > 320.0 or pos.z < -320.0 or pos.z > 390.0:
 		pos = Vector3(0, 0.1, 0)
 	player.global_position = pos
 	# Quests and the party first: what a region builds when it wakes (who

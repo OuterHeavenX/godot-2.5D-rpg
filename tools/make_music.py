@@ -178,7 +178,55 @@ def vault():
     return wrap_tail(buf, 2.5)
 
 
+def harbor():
+    """Saltmere: swell on the harbour wall, gulls, a buoy bell, an easy tune."""
+    random.seed(17)
+    length = 20.0
+    buf = silence(length + 2.5)
+    # Warm open-fifth pad in D, breathing slowly.
+    for f, g in ((146.8, 0.20), (220.0, 0.13), (293.7, 0.07)):
+        add(buf, 0.0, tone(f, length + 2.5, "sine", attack=3.0, vib=0.004, vib_hz=0.11), g)
+    # Swells: long low-passed noise rising and falling.
+    t = 0.0
+    while t < length:
+        dur = random.uniform(3.5, 5.0)
+        n = noise(dur, lowpass=0.05)
+        for i in range(len(n)):
+            x = i / len(n)
+            n[i] *= math.sin(math.pi * x) ** 2
+        add(buf, t, n, 0.55)
+        t += dur * 0.7
+    # A plucked tune, unhurried: D major pentatonic.
+    notes = [293.7, 329.6, 370.0, 440.0, 493.9, 587.3]
+    phrase = [0, 2, 3, 2, 4, 3, 2, 0, 1, 2, None, 0, 3, 4, 5, 4, 3, 2, None, None]
+    for k, idx in enumerate(phrase):
+        if idx is None:
+            continue
+        at = 1.0 + k * 0.9
+        add(buf, at, tone(notes[idx], 1.6, "sine", attack=0.004, decay=0.45), 0.16)
+        add(buf, at, tone(notes[idx] * 2.0, 0.8, "sine", attack=0.004, decay=0.18), 0.05)
+    # Gulls: a falling cry with a quick warble.
+    for at in (3.4, 9.8, 15.1):
+        for j in range(2):
+            add(buf, at + j * 0.32, tone(random.uniform(1500.0, 1800.0) * (1 - 0.06 * j), 0.28, "sine",
+                                         attack=0.01, decay=0.12, vib=0.07, vib_hz=23.0), 0.07)
+    # A buoy bell, far out.
+    for at in (6.0, 16.5):
+        add(buf, at, tone(587.3, 3.0, "sine", attack=0.003, decay=1.0), 0.10)
+        add(buf, at, tone(1480.0, 1.5, "sine", attack=0.003, decay=0.4), 0.04)
+    buf = delay(buf, 0.41, 0.33, 0.38)
+    return wrap_tail(buf, 2.5)
+
+
+TRACKS = {
+    "ash_highlands.wav": ash,
+    "mire_drone.wav": mire,
+    "vault_deep.wav": vault,
+    "harbor_tide.wav": harbor,
+}
+
 if __name__ == "__main__":
-    write("ash_highlands.wav", ash())
-    write("mire_drone.wav", mire())
-    write("vault_deep.wav", vault())
+    import sys
+    # Name tracks to build just those; none builds them all.
+    for name in (sys.argv[1:] or list(TRACKS)):
+        write(name, TRACKS[name]())

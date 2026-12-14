@@ -1,4 +1,4 @@
-[gd_scene load_steps=39 format=3 uid="uid://bmain25drpg01"]
+[gd_scene load_steps=41 format=3 uid="uid://bmain25drpg01"]
 
 [ext_resource type="Script" path="res://src/camera/camera_rig.gd" id="1_camerarig"]
 [ext_resource type="PackedScene" path="res://src/player/player.tscn" id="2_player"]
@@ -40,6 +40,8 @@
 [ext_resource type="Script" path="res://src/world/sunken_vault.gd" id="35_vault"]
 [ext_resource type="Script" path="res://src/world/vault_keeper.gd" id="36_keeper"]
 [ext_resource type="Script" path="res://src/enemy/deep_manager.gd" id="37_deepmgr"]
+[ext_resource type="Script" path="res://src/world/ship_dock.gd" id="38_shipdock"]
+[ext_resource type="Script" path="res://src/world/saltmere.gd" id="39_saltmere"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -191,6 +193,12 @@ script = ExtResource("36_keeper")
 
 [node name="DeepManager" type="Node3D" parent="."]
 script = ExtResource("37_deepmgr")
+
+[node name="ShipDock" type="Node3D" parent="."]
+script = ExtResource("38_shipdock")
+
+[node name="Saltmere" type="Node3D" parent="."]
+script = ExtResource("39_saltmere")
 
 [node name="RegionGates" type="Node3D" parent="."]
 script = ExtResource("27_gates")

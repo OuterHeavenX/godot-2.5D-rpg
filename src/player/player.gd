@@ -1396,9 +1396,10 @@ func _die() -> void:
 ## the world. Cheaper than dying: no gold is lost, since this is the
 ## game's mistake and not the player's.
 func _recover_from_void() -> void:
-	global_position = RESPAWN_POS
+	var spot := _home_spot()
+	global_position = spot
 	velocity = Vector3.ZERO
-	PartyMan.teleport_with(RESPAWN_POS)
+	PartyMan.teleport_with(spot)
 	var runtime := get_tree().get_first_node_in_group("region_runtime")
 	if runtime != null and runtime.has_method("sync_now"):
 		runtime.call("sync_now")
@@ -1407,13 +1408,18 @@ func _recover_from_void() -> void:
 	if hud != null and hud.has_method("toast"):
 		hud.toast("You lost your footing")
 
+## Over the sea the hero comes back on Saltmere's quay, not in Emberfell.
+func _home_spot() -> Vector3:
+	return Regions.LAND2_LANDING if Regions.in_land2(global_position) else RESPAWN_POS
+
 func _respawn() -> void:
-	global_position = RESPAWN_POS
+	var spot := _home_spot()
+	global_position = spot
 	velocity = Vector3.ZERO
 	# The party comes back with you. Left behind, companions kept fighting
 	# a boss that had just healed to full, went down, and stayed down for
 	# half a minute — and a sleeping region has no floor to stand on.
-	PartyMan.teleport_with(RESPAWN_POS)
+	PartyMan.teleport_with(spot)
 	hp = max_hp
 	mp = max_mp
 	stamina = float(max_stamina)
