@@ -218,13 +218,32 @@ func use_item(id: String) -> bool:
 ## after. Applying the bonus here instead means taking a charm off
 ## always leaves exactly what was there without it.
 func total_attack() -> float:
-	var w := equipped_weapon()
+	return attack_with(equipped_weapon(), accessory)
+
+## total_attack() as it would be holding `w` and wearing `acc`, so the
+## menus can show what a swap would do before it is made.
+func attack_with(w: Dictionary, acc: String) -> float:
 	var base := attack_damage + WeaponDB.weapon_atk(w)
 	var pct := 1.0 + WeaponDB.mod_value(w, "atk") / 100.0
-	if accessory == "":
+	if acc == "":
 		return base * pct
-	var info := ItemDB.get_item(accessory)
+	var info := ItemDB.get_item(acc)
 	return (base + float(info.get("atk", 0.0))) * float(info.get("atk_mult", 1.0)) * pct
+
+## The numbers a swap would change, as they would read with `w` in hand
+## and `acc` worn: attack per swing (skills included), max HP, crit
+## chance and crit damage in percent, and the XP multiplier.
+func stats_with(w: Dictionary, acc: String) -> Dictionary:
+	var t := WeaponDB.type_info(String(w.get("type", "daggers")))
+	var hp_now := float(ItemDB.get_item(accessory).get("hp", 0.0)) if accessory != "" else 0.0
+	var hp_then := float(ItemDB.get_item(acc).get("hp", 0.0)) if acc != "" else 0.0
+	return {
+		"atk": attack_with(w, acc) * attack_multiplier(),
+		"hp": max_hp - hp_now + hp_then,
+		"crit": (BASE_CRIT + float(t["crit"]) + WeaponDB.mod_value(w, "crit") / 100.0) * 100.0,
+		"crit_dmg": (CRIT_MULT + WeaponDB.mod_value(w, "crit_dmg") / 100.0) * 100.0,
+		"xp": (float(ItemDB.get_item(acc).get("xp_mult", 1.0)) if acc != "" else 1.0) * 100.0 - 100.0,
+	}
 
 ## Wear an accessory from the inventory (swapping out the current one).
 ## Max HP is a stored stat, so it is adjusted here; attack is derived by

@@ -43,6 +43,8 @@ var _erase_btn: Button
 var _erase_armed := false
 var _slot_btns: Array[Button] = []
 var _slot_note: Label
+var _slot_cards: Array[PanelContainer] = []
+var _save_slot_value: Label
 # The slot a second tap would write over, or 0 when nothing is armed.
 var _slot_armed := 0
 var _quit_btn: Button
@@ -431,6 +433,122 @@ func _row(key: String, value: String) -> PanelContainer:
 	card.set_meta("box", row)
 	return card
 
+## The card every tab is built from, in the Status tab's look: a small
+## coloured dot and caps label, a big value, an optional muted line under
+## it and an optional control on the right. "value_label", "sub_label"
+## and "col" (the text column, for extra rows) are kept as metas.
+func _stat_card(label: String, value: String, accent: Color, sub := "",
+		side: Control = null, value_size := 26, hi := false) -> PanelContainer:
+	var card := _card_box(hi, 16)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(row)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(col)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+	var dot := Panel.new()
+	dot.custom_minimum_size = Vector2(8, 8)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.add_theme_stylebox_override("panel", UIStyle.box(accent, 4, Color(0, 0, 0, 0), 0, 0))
+	head.add_child(dot)
+	var lab := UIStyle.label(label.to_upper(), 15, UIStyle.MUTED)
+	lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(lab)
+	card.set_meta("head", head)
+	var val := _body(value, value_size, UIStyle.TEXT)
+	col.add_child(val)
+	var sub_l := _body(sub, 15, UIStyle.MUTED)
+	sub_l.visible = sub != ""
+	col.add_child(sub_l)
+	if side != null:
+		side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(side)
+	card.set_meta("value_label", val)
+	card.set_meta("sub_label", sub_l)
+	card.set_meta("col", col)
+	card.set_meta("row", row)
+	return card
+
+## The Status tab's grid: cards side by side, as many as fit, each at
+## least `min_w` wide and all stretched to fill the row.
+func _card_grid(parent: Control) -> HFlowContainer:
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(grid)
+	return grid
+
+func _grid_add(grid: Container, card: Control, min_w := 280.0) -> Control:
+	card.custom_minimum_size.x = min_w
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(card)
+	return card
+
+## A coloured change: green when the change helps, red when it hurts,
+## muted when nothing moves. `fmt` formats the size of the change.
+func _delta_chip(diff: float, fmt := "%d", good_up := true) -> PanelContainer:
+	if roundf(absf(diff)) < 1.0:
+		return _chip("same", UIStyle.MUTED)
+	var better := (diff > 0.0) == good_up
+	var col := UIStyle.GREEN.lightened(0.15) if better else UIStyle.RED.lightened(0.2)
+	return _chip(("▲ +" if diff > 0.0 else "▼ −") + (fmt % absf(diff)), col)
+
+## Before-and-after for a swap, as one card in the Status look: a row
+## per stat it would change (dot, caps label, now -> after, a green or
+## red change). now / then come from player.stats_with(). Rows that do
+## not move are left out, but attack is always shown.
+func _compare_cards(parent: Control, now: Dictionary, then: Dictionary,
+		title := "If you equip this") -> void:
+	var card := _card_box(false, 14)
+	parent.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+	v.add_child(_eyebrow(title, UIStyle.GOLD))
+	var rows := [
+		["atk", "Attack", UIStyle.AMBER, ""],
+		["hp", "Max HP", Color(0.36, 0.84, 0.48), ""],
+		["crit", "Crit", UIStyle.RED, "%"],
+		["crit_dmg", "Crit dmg", UIStyle.RED.lightened(0.2), "%"],
+		["xp", "XP bonus", UIStyle.BLUE, "%"],
+	]
+	for r in rows:
+		var key := String(r[0])
+		var a := float(now.get(key, 0.0))
+		var b := float(then.get(key, 0.0))
+		if key != "atk" and absf(b - a) < 0.5:
+			continue
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(row)
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(8, 8)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.add_theme_stylebox_override("panel", UIStyle.box(r[2], 4, Color(0, 0, 0, 0), 0, 0))
+		row.add_child(dot)
+		var lab := UIStyle.label(String(r[1]).to_upper(), 14, UIStyle.MUTED)
+		lab.custom_minimum_size = Vector2(76, 0)
+		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_child(lab)
+		var val := UIStyle.label("%d%s  →  %d%s" % [roundf(a), r[3], roundf(b), r[3]], 18, UIStyle.TEXT)
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(val)
+		row.add_child(_delta_chip(b - a))
+
 ## Pill buttons: colour says what they do. Gold is the main action.
 func _big_button(text: String, color := Color(0.80, 0.62, 0.26)) -> Button:
 	var b := Button.new()
@@ -471,33 +589,13 @@ func _setting_row(title: String, hint: String, ctrl: Control) -> PanelContainer:
 func _build_status_page() -> Control:
 	var v := _page()
 	v.add_child(_header("STATUS", "Your hero at a glance."))
-	var grid := HFlowContainer.new()
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	v.add_child(grid)
+	var grid := _card_grid(v)
 	var accents := {"HEALTH": Color(0.36, 0.84, 0.48), "MANA": UIStyle.BLUE, "ATTACK": UIStyle.AMBER,
 		"KILLS": UIStyle.RED, "DEATHS": UIStyle.GREY.lightened(0.4), "TIME PLAYED": UIStyle.GOLD}
 	for key in ["HEALTH", "MANA", "ATTACK", "KILLS", "DEATHS", "TIME PLAYED"]:
-		var tile := _card_box(false, 16)
-		tile.custom_minimum_size = Vector2(280, 0)
-		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 4)
-		tile.add_child(col)
-		var head := HBoxContainer.new()
-		head.add_theme_constant_override("separation", 8)
-		col.add_child(head)
-		var dot := Panel.new()
-		dot.custom_minimum_size = Vector2(8, 8)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.add_theme_stylebox_override("panel", UIStyle.box(accents[key], 4, Color(), 0, 0))
-		head.add_child(dot)
-		head.add_child(UIStyle.label(key, 15, UIStyle.MUTED))
-		var val := UIStyle.label("—", 28, UIStyle.TEXT)
-		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		col.add_child(val)
-		grid.add_child(tile)
-		_stat_values[key] = val
+		var tile := _stat_card(key, "—", accents[key], "", null, 28)
+		_grid_add(grid, tile, 280)
+		_stat_values[key] = tile.get_meta("value_label")
 	return v
 
 func _build_items_page() -> Control:
@@ -624,6 +722,12 @@ func _refresh_items() -> void:
 		use_btn.pressed.connect(_on_use_item.bind(_selected_item))
 		dv.add_child(use_btn)
 	elif kind == ItemDB.KIND_ACCESSORY:
+		# What wearing it (or taking it off) would do to the numbers.
+		var w: Dictionary = player.equipped_weapon()
+		var cur := String(player.get("accessory"))
+		var now: Dictionary = player.stats_with(w, cur)
+		var then: Dictionary = player.stats_with(w, "" if worn else _selected_item)
+		_compare_cards(dv, now, then, "If you take it off" if worn else "If you wear this")
 		var eq_btn: Button = _ghost_button("Remove") if worn else _big_button("Wear", UIStyle.BLUE)
 		eq_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		eq_btn.pressed.connect(_on_equip_accessory.bind("" if worn else _selected_item))
@@ -705,57 +809,52 @@ func _on_equip_accessory(id: String) -> void:
 func _build_equip_page() -> Control:
 	var v := _page()
 	v.add_child(_header("EQUIPMENT", "What you are wearing and wielding."))
-	var weapon_row := _row("Weapon", _weapon_text())
-	weapon_row.name = "WeaponRow"
+	var grid := _card_grid(v)
 	var wicon := TextureRect.new()
 	wicon.name = "WeaponIcon"
-	wicon.texture = _weapon_icon_texture()
-	wicon.custom_minimum_size = Vector2(36, 36)
+	wicon.custom_minimum_size = Vector2(44, 44)
 	wicon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	wicon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	wicon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var wbox: HBoxContainer = weapon_row.get_meta("box")
-	wbox.add_child(wicon)
-	wbox.move_child(wicon, 1)
-	weapon_row.set_meta("icon", wicon)
-	v.add_child(weapon_row)
-	var cape_row := _row("Cape", _cape_text())
-	cape_row.name = "CapeRow"
-	v.add_child(cape_row)
-	var hood_row := _row("Hood", _hood_text())
-	hood_row.name = "HoodRow"
-	v.add_child(hood_row)
-	var acc_row := _row("Accessory", _accessory_text())
-	acc_row.name = "AccessoryRow"
-	v.add_child(acc_row)
-	v.add_child(_row("Body", "Traveler's Garb"))
+	for slot in [["WeaponRow", "Weapon", UIStyle.AMBER, wicon], ["CapeRow", "Cape", Color(0.36, 0.84, 0.48), null],
+			["HoodRow", "Hood", UIStyle.RED, null], ["AccessoryRow", "Accessory", UIStyle.BLUE, null],
+			["BodyRow", "Body", UIStyle.GREY.lightened(0.4), null]]:
+		var card := _stat_card(String(slot[1]), "—", slot[2], "", slot[3], 22)
+		card.name = String(slot[0])
+		if slot[3] != null:
+			card.set_meta("icon", slot[3])
+		_grid_add(grid, card, 340)
 	v.add_child(_spacer(4))
-	v.add_child(_body("Change weapons on the Arms tab. Foes drop weapons; elites and guardians drop the rare ones. The blacksmith sells plain blades, reforges good ones and forges charms. Capes and hoods at the market.", 15, UIStyle.MUTED))
+	v.add_child(_body("Change weapons on the Arms tab and charms on the Items tab: both show what a swap does to your stats before you make it. Foes drop weapons; elites and guardians drop the rare ones. The blacksmith sells plain blades, reforges good ones and forges charms. Capes and hoods at the market.", 15, UIStyle.MUTED))
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_signal("equipment_changed"):
 		player.equipment_changed.connect(_refresh_equip_page)
 	return v
 
-func _weapon_text() -> String:
+## [name, the line under it] for each equipment slot.
+func _equip_lines() -> Dictionary:
 	var player := get_tree().get_first_node_in_group("player")
+	var out := {"WeaponRow": ["—", ""], "CapeRow": ["Worn Cape", "No bonus"], "HoodRow": ["Worn Hood", "No bonus"],
+		"AccessoryRow": ["None", "Wear a charm from the Items tab."], "BodyRow": ["Traveler's Garb", "No bonus"]}
 	if player == null:
-		return "—"
+		return out
 	var w: Dictionary = player.equipped_weapon()
-	if w.is_empty():
-		return "—"
-	return "%s (%s, +%d ATK)" % [String(w.get("name", "")), String(WeaponDB.rarity_info(int(w.get("rarity", 0)))["name"]),
-		int(round(WeaponDB.weapon_atk(w)))]
+	if not w.is_empty():
+		out["WeaponRow"] = [String(w.get("name", "")), "%s %s  ·  +%d ATK" % [
+			String(WeaponDB.rarity_info(int(w.get("rarity", 0)))["name"]),
+			String(WeaponDB.type_info(String(w.get("type", "daggers")))["name"]),
+			int(round(WeaponDB.weapon_atk(w)))]]
+	var cl: int = player.get("cape_level")
+	if cl > 0:
+		out["CapeRow"] = [Equipment.cape_name(cl), "+%d max HP" % int(Equipment.cape_hp_bonus(cl))]
+	var hl: int = player.get("hood_level")
+	if hl > 0:
+		out["HoodRow"] = [Equipment.hood_name(hl), "+%.1f ATK" % Equipment.hood_attack_bonus(hl)]
+	var acc := String(player.get("accessory"))
+	if acc != "":
+		out["AccessoryRow"] = [ItemDB.item_name(acc), String(ItemDB.get_item(acc).get("desc", ""))]
+	return out
 
-func _cape_text() -> String:
-	var player := get_tree().get_first_node_in_group("player")
-	if player == null:
-		return "—"
-	var lvl: int = player.get("cape_level")
-	if lvl <= 0:
-		return "Worn Cape"
-	return "%s (+%d HP)" % [Equipment.cape_name(lvl), int(Equipment.cape_hp_bonus(lvl))]
-
-## Icon for the player's current weapon tier (0-5, Slate to Radiant).
 func _weapon_icon_texture() -> Texture2D:
 	var player := get_tree().get_first_node_in_group("player")
 	var tier := 0
@@ -763,31 +862,18 @@ func _weapon_icon_texture() -> Texture2D:
 		tier = mini(int(player.equipped_weapon().get("rarity", 0)) + 1, 5)
 	return load("res://assets/icons/weapon_tier%d.png" % tier) as Texture2D
 
-func _hood_text() -> String:
-	var player := get_tree().get_first_node_in_group("player")
-	if player == null:
-		return "—"
-	var lvl: int = player.get("hood_level")
-	if lvl <= 0:
-		return "Worn Hood"
-	return "%s (+%.1f ATK)" % [Equipment.hood_name(lvl), Equipment.hood_attack_bonus(lvl)]
-
-func _accessory_text() -> String:
-	var player := get_tree().get_first_node_in_group("player")
-	if player == null or String(player.get("accessory")) == "":
-		return "—"
-	var id := String(player.get("accessory"))
-	return "%s (%s)" % [ItemDB.item_name(id), String(ItemDB.get_item(id).get("desc", ""))]
-
 func _refresh_equip_page() -> void:
-	for pair in [["AccessoryRow", _accessory_text()], ["WeaponRow", _weapon_text()],
-			["CapeRow", _cape_text()], ["HoodRow", _hood_text()]]:
-		var row := find_child(String(pair[0]), true, false)
-		if row != null and row.has_meta("value_label"):
-			(row.get_meta("value_label") as Label).text = String(pair[1])
-	var weapon_row := find_child("WeaponRow", true, false)
-	if weapon_row != null and weapon_row.has_meta("icon"):
-		(weapon_row.get_meta("icon") as TextureRect).texture = _weapon_icon_texture()
+	var lines := _equip_lines()
+	for key in lines:
+		var card := find_child(String(key), true, false)
+		if card == null or not card.has_meta("value_label"):
+			continue
+		(card.get_meta("value_label") as Label).text = String(lines[key][0])
+		var sub: Label = card.get_meta("sub_label")
+		sub.text = String(lines[key][1])
+		sub.visible = sub.text != ""
+		if card.has_meta("icon"):
+			(card.get_meta("icon") as TextureRect).texture = _weapon_icon_texture()
 
 # ---------------------------------------------------------------- arms
 
@@ -834,7 +920,10 @@ func _refresh_arms() -> void:
 	var parts := _split(_arms_list)
 	var flow: HFlowContainer = parts[0]
 	for w in sorted:
-		flow.add_child(_weapon_cell(w, int(w["uid"]) == _selected_weapon, int(w["uid"]) == int(held.get("uid", -1))))
+		var acc_now := String(player.get("accessory"))
+		var vs: float = player.attack_with(w, acc_now) - player.attack_with(held, acc_now)
+		flow.add_child(_weapon_cell(w, int(w["uid"]) == _selected_weapon,
+			int(w["uid"]) == int(held.get("uid", -1)), vs))
 	var sel: Dictionary = player.find_weapon(_selected_weapon)
 	if sel.is_empty():
 		(parts[1] as Control).visible = false
@@ -847,12 +936,25 @@ func _refresh_arms() -> void:
 	_detail_head(dv, String(TYPE_GLYPH.get(String(sel["type"]), "?")), rinfo["color"], String(sel["name"]),
 		"%s %s%s" % [String(rinfo["name"]), String(WeaponDB.type_info(String(sel["type"]))["name"]),
 		"  ·  in hand" if is_held else ""], (rinfo["color"] as Color).lightened(0.3))
-	for line in WeaponDB.describe(sel):
-		dv.add_child(_body(String(line), 15))
+	var lines := WeaponDB.describe(sel)
+	# The first line is "+N ATK · item level N" (the compare card and the
+	# tile's tag carry those) and the last is the weapon type's blurb.
+	# For a weapon not in hand its effects are listed against the held
+	# one's below instead, gained in green and given up in red.
+	for i in range(1, lines.size()):
+		if i < lines.size() - 1 and not is_held:
+			continue
+		dv.add_child(_body(String(lines[i]), 15, UIStyle.MUTED if i == lines.size() - 1 else UIStyle.TEXT))
+	if is_held:
+		var acc0 := String(player.get("accessory"))
+		var st: Dictionary = player.stats_with(held, acc0)
+		var g := _card_grid(dv)
+		_grid_add(g, _stat_card("Attack", "%d" % roundf(float(st["atk"])), UIStyle.AMBER, "in hand", null, 22), 150)
+		_grid_add(g, _stat_card("Crit chance", "%d%%" % roundf(float(st["crit"])), UIStyle.RED, "", null, 22), 150)
 	if not is_held:
-		var diff := WeaponDB.weapon_atk(sel) - WeaponDB.weapon_atk(held)
-		var col := UIStyle.GREEN if diff >= 0.0 else UIStyle.RED
-		dv.add_child(_chip("%+d ATK vs. what you hold" % int(round(diff)), col.lightened(0.2)))
+		var acc := String(player.get("accessory"))
+		_compare_cards(dv, player.stats_with(held, acc), player.stats_with(sel, acc))
+		_effect_changes(dv, held, sel)
 		var eq := _big_button("Equip", UIStyle.GREEN)
 		eq.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		eq.pressed.connect(_on_equip_weapon.bind(int(sel["uid"])))
@@ -864,9 +966,16 @@ func _refresh_arms() -> void:
 		sc.pressed.connect(_on_scrap_weapon.bind(int(sel["uid"])))
 		dv.add_child(sc)
 
-func _weapon_cell(w: Dictionary, selected: bool, held: bool) -> Control:
+func _weapon_cell(w: Dictionary, selected: bool, held: bool, vs := 0.0) -> Control:
 	var col := WeaponDB.rarity_color(int(w["rarity"]))
 	var b := _tile(String(TYPE_GLYPH.get(String(w["type"]), "?")), col, selected, 24)
+	# Better or worse than what is in hand, at a glance.
+	if not held and absf(vs) >= 1.0:
+		var arrow := UIStyle.label("▲" if vs > 0.0 else "▼", 15,
+			UIStyle.GREEN.lightened(0.2) if vs > 0.0 else UIStyle.RED.lightened(0.2))
+		arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		arrow.position = Vector2(8, 5)
+		b.add_child(arrow)
 	b.tooltip_text = String(w["name"])
 	b.pressed.connect(func():
 		_selected_weapon = int(w["uid"])
@@ -875,6 +984,41 @@ func _weapon_cell(w: Dictionary, selected: bool, held: bool) -> Control:
 		_refresh_arms())
 	_tile_tag(b, ("* " if held else "") + "Lv" + str(int(w["ilvl"])))
 	return b
+
+## Effects a swap gains (green) and gives up (red): the modifiers and
+## powers that are not plain numbers on the cards above.
+func _effect_changes(parent: Control, held: Dictionary, sel: Dictionary) -> void:
+	var gained: Array[String] = []
+	var lost: Array[String] = []
+	var kept: Array[String] = []
+	for m in sel.get("mods", []):
+		var id0 := String(m[0])
+		if id0 in ["atk", "crit", "crit_dmg"]:
+			continue
+		if WeaponDB.mod_value(held, id0) >= float(m[1]):
+			kept.append(String(WeaponDB.MODS[id0][0]) % int(m[1]))
+	var skip := ["atk", "crit", "crit_dmg"]
+	for pair in [[sel, held, gained], [held, sel, lost]]:
+		var a: Dictionary = pair[0]
+		var b: Dictionary = pair[1]
+		for m in a.get("mods", []):
+			var id := String(m[0])
+			if id in skip or WeaponDB.mod_value(b, id) >= float(m[1]):
+				continue
+			(pair[2] as Array).append(String(WeaponDB.MODS[id][0]) % int(m[1]))
+		var pw := String(a.get("power", ""))
+		if pw != "" and pw != String(b.get("power", "")):
+			(pair[2] as Array).append(String(WeaponDB.POWERS[pw]["name"]))
+	if String(held.get("type", "")) != String(sel.get("type", "")):
+		gained.append("%s moves and heavy attack" % String(WeaponDB.type_info(String(sel["type"]))["name"]))
+	if gained.is_empty() and lost.is_empty() and kept.is_empty():
+		return
+	for line in kept:
+		parent.add_child(_body("=  " + line, 15, UIStyle.TEXT))
+	for line in gained:
+		parent.add_child(_body("+  " + line, 15, UIStyle.GREEN.lightened(0.2)))
+	for line in lost:
+		parent.add_child(_body("−  " + line, 15, UIStyle.RED.lightened(0.25)))
 
 func _on_equip_weapon(uid: int) -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -944,26 +1088,11 @@ func _refresh_skills_page() -> void:
 	top.add_child(_chip("%d point%s to spend" % [points, "" if points == 1 else "s"],
 		UIStyle.GOLD if points > 0 else UIStyle.MUTED))
 	_skills_list.add_child(top)
+	var grid := _card_grid(_skills_list)
 	for id in Skills.ids():
 		var info := Skills.get_skill(id)
 		var rank: int = player.skill_rank(id)
 		var maxr := Skills.max_rank(id)
-		var card := _card_box(false, 14)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 14)
-		card.add_child(row)
-		var t := VBoxContainer.new()
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t.add_theme_constant_override("separation", 4)
-		row.add_child(t)
-		var name_row := HBoxContainer.new()
-		name_row.add_theme_constant_override("separation", 12)
-		t.add_child(name_row)
-		var sk_name := _body(String(info["name"]), 18, UIStyle.GOLD if rank > 0 else UIStyle.TEXT)
-		sk_name.autowrap_mode = TextServer.AUTOWRAP_OFF
-		name_row.add_child(sk_name)
-		name_row.add_child(_pips(rank, maxr, UIStyle.GOLD))
-		t.add_child(_body(String(info["desc"]), 15, UIStyle.MUTED))
 		var btn: Button
 		if rank >= maxr:
 			btn = _big_button("Maxed", UIStyle.GREY)
@@ -972,10 +1101,12 @@ func _refresh_skills_page() -> void:
 			btn = _big_button("Learn", UIStyle.BLUE)
 			btn.disabled = points <= 0
 			btn.pressed.connect(_on_learn_skill.bind(id))
-		btn.custom_minimum_size = Vector2(120, 44)
-		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(btn)
-		_skills_list.add_child(card)
+		btn.custom_minimum_size = Vector2(110, 44)
+		var card := _stat_card(String(info["name"]), "Rank %d / %d" % [rank, maxr],
+			UIStyle.GOLD if rank > 0 else UIStyle.GREY.lightened(0.4), String(info["desc"]), btn, 22)
+		var head: HBoxContainer = card.get_meta("head")
+		head.add_child(_pips(rank, maxr, UIStyle.GOLD))
+		_grid_add(grid, card, 380)
 
 func _on_learn_skill(id: String) -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -1003,37 +1134,32 @@ func _refresh_magic_page() -> void:
 	var player := get_tree().get_first_node_in_group("player")
 	var plevel := int(player.get("level")) if player != null else 1
 	var selected := String(player.get("selected_spell")) if player != null else ""
+	var grid := _card_grid(_magic_list)
 	for spell_id in Spells.all():
 		var info := Spells.get_info(spell_id)
 		var unlock := int(info["unlock_level"])
 		var unlocked := bool(player.call("is_spell_unlocked", spell_id)) if player != null else plevel >= unlock
-		var card := _card_box(selected == spell_id, 14)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 14)
-		card.add_child(row)
-		row.add_child(UIStyle.badge(String(info["name"]).left(1), UIStyle.BLUE if unlocked else UIStyle.GREY, 44.0))
-		var t := VBoxContainer.new()
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t.add_theme_constant_override("separation", 2)
-		row.add_child(t)
-		t.add_child(_body(String(info["name"]), 18, UIStyle.TEXT if unlocked else UIStyle.MUTED))
+		var side: Control
+		var sub := ""
 		if not unlocked:
-			var hint := String(info.get("unlock_hint", ""))
-			if hint == "":
-				hint = "Unlocks at Lv %d" % unlock
-			t.add_child(_body(hint, 15, UIStyle.MUTED))
-			row.add_child(_chip("Locked", UIStyle.MUTED))
+			sub = String(info.get("unlock_hint", ""))
+			if sub == "":
+				sub = "Unlocks at Lv %d" % unlock
+			side = _chip("Locked", UIStyle.MUTED)
 		else:
-			t.add_child(_body("%s  ·  %d MP" % [String(info["desc"]), int(info["mp"])], 15, UIStyle.MUTED))
+			sub = String(info["desc"])
 			if selected == spell_id:
-				row.add_child(_chip("Active", UIStyle.GREEN))
+				side = _chip("Active", UIStyle.GREEN)
 			else:
 				var btn := _big_button("Select", UIStyle.BLUE)
-				btn.custom_minimum_size = Vector2(120, 44)
-				btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				btn.custom_minimum_size = Vector2(110, 44)
 				btn.pressed.connect(_on_select_spell.bind(spell_id))
-				row.add_child(btn)
-		_magic_list.add_child(card)
+				side = btn
+		var card := _stat_card(String(info["name"]), "%d MP" % int(info["mp"]),
+			UIStyle.BLUE if unlocked else UIStyle.GREY, sub, side, 22, selected == spell_id)
+		if not unlocked:
+			(card.get_meta("value_label") as Label).add_theme_color_override("font_color", UIStyle.MUTED)
+		_grid_add(grid, card, 380)
 	_magic_list.add_child(_body("Select a spell, then use the spark button (or C key) to cast.", 15, UIStyle.MUTED))
 
 func _on_select_spell(spell_id: String) -> void:
@@ -1057,78 +1183,64 @@ func _refresh_quest_page() -> void:
 		return
 	for child in _quest_list.get_children():
 		child.queue_free()
-	var any := false
-	# Active quests: main story first, then side quests.
-	for section in [["Main quest", true, UIStyle.GOLD], ["Side quests", false, UIStyle.BLUE]]:
-		var shown_header := false
-		for qid in QuestDB.quest_ids():
-			if QuestMan.get_state(qid) != QuestDB.State.ACTIVE:
-				continue
-			var q := QuestDB.get_quest(qid)
-			if bool(q.get("main", false)) != section[1]:
-				continue
-			if not shown_header:
-				_quest_list.add_child(_eyebrow(String(section[0]), section[2]))
-				shown_header = true
-			any = true
-			var card := _card_box(bool(section[1]), 16)
-			var cv := VBoxContainer.new()
-			cv.add_theme_constant_override("separation", 4)
-			card.add_child(cv)
-			cv.add_child(_body(String(q["title"]), 19, UIStyle.TEXT))
-			cv.add_child(_body(QuestMan.objective_text(qid), 16, (section[2] as Color).lightened(0.2)))
-			cv.add_child(_body("Reward: %d G, %d XP  ·  return to %s" % [
-				int(q["reward_gold"]), int(q["reward_xp"]), String(q["giver"])], 15, UIStyle.MUTED))
-			_quest_list.add_child(card)
-	# Available quests.
-	var shown_avail := false
-	for qid in QuestDB.quest_ids():
-		if QuestMan.get_state(qid) != QuestDB.State.AVAILABLE:
-			continue
-		if not shown_avail:
-			_quest_list.add_child(_eyebrow("Available", UIStyle.AMBER))
-			shown_avail = true
-		any = true
+	var grid := _card_grid(_quest_list)
+	# Active quests first (the main story, then side quests), then the
+	# ones waiting to be picked up, then the finished ones.
+	for qid in _quests_in_order():
 		var q := QuestDB.get_quest(qid)
-		var card := _card_box(false, 14)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		card.add_child(row)
-		var nl := _body(String(q["title"]), 17, UIStyle.TEXT)
-		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(nl)
-		row.add_child(_chip("Talk to %s" % String(q["giver"]), UIStyle.AMBER))
-		_quest_list.add_child(card)
-	# Completed quests.
-	var shown_done := false
+		var st := QuestMan.get_state(qid)
+		var label := ""
+		var col := UIStyle.GOLD
+		var sub := ""
+		var side: Control = null
+		var hi := false
+		match st:
+			QuestDB.State.ACTIVE:
+				var main := bool(q.get("main", false))
+				label = "Main quest" if main else "Side quest"
+				col = UIStyle.GOLD if main else UIStyle.BLUE
+				sub = "%s\nReward: %d G, %d XP  ·  return to %s" % [QuestMan.objective_text(qid),
+					int(q["reward_gold"]), int(q["reward_xp"]), String(q["giver"])]
+				hi = main
+			QuestDB.State.AVAILABLE:
+				label = "Available"
+				col = UIStyle.AMBER
+				side = _chip("Talk to %s" % String(q["giver"]), UIStyle.AMBER)
+			QuestDB.State.COMPLETE:
+				label = "Complete"
+				col = UIStyle.GOLD
+				side = _chip("Return to %s" % String(q["giver"]), UIStyle.GOLD)
+			_:
+				label = "Done"
+				col = UIStyle.GREEN
+				side = _chip("Done", UIStyle.GREEN)
+		var card := _stat_card(label, String(q["title"]), col, sub, side, 20, hi)
+		if st == QuestDB.State.TURNED_IN:
+			(card.get_meta("value_label") as Label).add_theme_color_override("font_color", UIStyle.MUTED)
+		_grid_add(grid, card, 380)
+	if grid.get_child_count() == 0:
+		_grid_add(grid, _stat_card("Quests", "No quests yet.", UIStyle.GOLD,
+			"Talk to villagers. Look for the golden !", null, 20), 380)
+
+## Quest ids by how much they matter now.
+func _quests_in_order() -> Array:
+	var buckets := [[], [], [], [], []]
 	for qid in QuestDB.quest_ids():
 		var st := QuestMan.get_state(qid)
-		if st != QuestDB.State.COMPLETE and st != QuestDB.State.TURNED_IN:
-			continue
-		if not shown_done:
-			_quest_list.add_child(_eyebrow("Completed", UIStyle.GREEN))
-			shown_done = true
-		any = true
 		var q := QuestDB.get_quest(qid)
-		var card := _card_box(false, 12)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		card.add_child(row)
-		var nl := _body(String(q["title"]), 16, UIStyle.MUTED if st == QuestDB.State.TURNED_IN else UIStyle.TEXT)
-		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(nl)
-		if st == QuestDB.State.COMPLETE:
-			row.add_child(_chip("Return to %s" % String(q["giver"]), UIStyle.GOLD))
-		else:
-			row.add_child(_chip("Done", UIStyle.GREEN))
-		_quest_list.add_child(card)
-	if not any:
-		var card := _card_box(false, 22)
-		var cv := VBoxContainer.new()
-		card.add_child(cv)
-		cv.add_child(_body("No quests yet.", 20))
-		cv.add_child(_body("Talk to villagers. Look for the golden !", 15, UIStyle.MUTED))
-		_quest_list.add_child(card)
+		match st:
+			QuestDB.State.ACTIVE:
+				buckets[0 if bool(q.get("main", false)) else 1].append(qid)
+			QuestDB.State.COMPLETE:
+				buckets[2].append(qid)
+			QuestDB.State.AVAILABLE:
+				buckets[3].append(qid)
+			QuestDB.State.TURNED_IN:
+				buckets[4].append(qid)
+	var out := []
+	for bk in buckets:
+		out.append_array(bk)
+	return out
 
 func _build_party_page() -> Control:
 	var v := _page()
@@ -1141,64 +1253,55 @@ func _build_party_page() -> Control:
 func _build_save_page() -> Control:
 	var v := _page()
 	v.add_child(_header("SAVE", "The game also saves itself after quests and level-ups."))
-	var main := _card_box(true, 18)
-	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 12)
-	main.add_child(mv)
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 14)
-	mv.add_child(top)
-	_save_status = _body("", 16, UIStyle.MUTED)
-	_save_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_save_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(_save_status)
+	var grid := _card_grid(v)
 	var b := _big_button("Save game", UIStyle.GREEN)
+	b.custom_minimum_size = Vector2(150, 48)
 	b.pressed.connect(_on_save_pressed)
-	top.add_child(b)
-	v.add_child(main)
-	v.add_child(_eyebrow("Slots", UIStyle.MUTED))
-	var slots := HFlowContainer.new()
-	slots.add_theme_constant_override("h_separation", 10)
-	slots.add_theme_constant_override("v_separation", 10)
-	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var main := _stat_card("Playing on", "Slot 1", UIStyle.GREEN, "", b, 26, true)
+	_save_status = main.get_meta("sub_label")
+	_save_status.visible = true
+	_save_slot_value = main.get_meta("value_label")
+	_grid_add(grid, main, 600)
 	_slot_btns.clear()
+	_slot_cards.clear()
 	for i in range(1, SaveGame.SLOTS + 1):
-		var sb := _ghost_button("Slot %d" % i)
-		# Wide enough for "Overwrite slot 1?" so the row never jumps.
-		sb.custom_minimum_size = Vector2(230, 48)
-		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var sb := _ghost_button("Save here")
 		sb.pressed.connect(_on_save_slot_pressed.bind(i))
-		slots.add_child(sb)
 		_slot_btns.append(sb)
-	v.add_child(slots)
-	_slot_note = _body("", 15, UIStyle.MUTED)
-	v.add_child(_slot_note)
-	v.add_child(_spacer(6))
+		var card := _stat_card("Slot %d" % i, "Empty", UIStyle.BLUE, "", sb, 22)
+		_slot_cards.append(card)
+		_grid_add(grid, card, 300)
+	_slot_note = null
 	_quit_btn = _ghost_button("Quit to title")
 	_quit_btn.pressed.connect(_on_quit_pressed)
-	v.add_child(_setting_row("Quit to title", "Unsaved progress is lost when you quit.", _quit_btn))
+	_grid_add(grid, _stat_card("Leave", "Quit to title", UIStyle.RED,
+		"Unsaved progress is lost when you quit.", _quit_btn, 22), 600)
 	return v
 
 func _build_config_page() -> Control:
 	var v := _page()
 	v.add_child(_header("SETTINGS", "Sound, camera and your save."))
+	var grid := _card_grid(v)
 	_music_btn = Button.new()
 	_music_btn.pressed.connect(_on_music_toggle)
-	v.add_child(_setting_row("Music", "Background music for each region.", _music_btn))
+	_grid_add(grid, _stat_card("Sound", "Music", UIStyle.GOLD, "Background music for each region.",
+		_music_btn, 22), 380)
 	_sfx_btn = Button.new()
 	_sfx_btn.pressed.connect(_on_sfx_toggle)
-	v.add_child(_setting_row("Sound effects", "Swings, steps, spells and menus.", _sfx_btn))
+	_grid_add(grid, _stat_card("Sound", "Sound effects", UIStyle.GOLD, "Swings, steps, spells and menus.",
+		_sfx_btn, 22), 380)
 	_camera_btn = _ghost_button("Normal")
 	_camera_btn.custom_minimum_size = Vector2(120, 44)
 	_camera_btn.pressed.connect(_on_camera_toggle)
-	v.add_child(_setting_row("Camera distance", "Z, the mouse wheel or D-pad down change it in the field too.", _camera_btn))
+	_grid_add(grid, _stat_card("Camera", "Distance", UIStyle.BLUE,
+		"Z, the mouse wheel or D-pad down change it in the field too.", _camera_btn, 22), 380)
 	_set_toggle(_music_btn, true)
 	_set_toggle(_sfx_btn, true)
-	v.add_child(_spacer(6))
 	_erase_btn = _ghost_button("Erase")
 	_erase_btn.add_theme_color_override("font_color", UIStyle.RED.lightened(0.2))
 	_erase_btn.pressed.connect(_on_erase_pressed)
-	v.add_child(_setting_row("Erase current slot", "Deletes this save and returns to the title.", _erase_btn))
+	_grid_add(grid, _stat_card("Save data", "Erase current slot", UIStyle.RED,
+		"Deletes this save and returns to the title.", _erase_btn, 22), 380)
 	return v
 
 # ---------------------------------------------------------------- behavior
@@ -1220,6 +1323,8 @@ func _select_tab(i: int) -> void:
 		_refresh_arms()
 	if TABS[i] == "ITEMS":
 		_refresh_items()
+	if TABS[i] == "EQUIP":
+		_refresh_equip_page()
 	# Focus follows the chosen tab, so its ring never sits on another one.
 	if _open and _tab_btns[i].is_visible_in_tree():
 		_tab_btns[i].grab_focus()
@@ -1265,8 +1370,8 @@ func _refresh() -> void:
 	_refresh_party(lvl, hp, max_hp)
 
 	var last := SaveGame.last_saved()
-	_save_status.text = "Playing on slot %d  ·  %s" % [SaveGame.current_slot,
-		("last saved %s" % last.replace("T", " ")) if last != "" else "no save yet"]
+	_save_slot_value.text = "Slot %d" % SaveGame.current_slot
+	_save_status.text = ("Last saved %s" % last.replace("T", " ")) if last != "" else "No save yet"
 	_set_toggle(_music_btn, AudioMan.music_enabled)
 	_set_toggle(_sfx_btn, AudioMan.sfx_enabled)
 	var cam_rig := get_tree().get_first_node_in_group("camera_rig")
@@ -1279,13 +1384,15 @@ func _refresh() -> void:
 	_slot_armed = 0
 	_refresh_slot_buttons()
 	_refresh_items()
+	_refresh_equip_page()
 
 ## One card per party member: badge, name, health and their orders.
 func _refresh_party(lvl: int, hp: float, max_hp: float) -> void:
 	for c in _party_list.get_children():
 		c.queue_free()
-	_party_list.add_child(_member_card("S", UIStyle.GOLD, "Shadow Ninja", "Leader  ·  Lv %d" % lvl,
-		_chip("HP %d/%d" % [int(hp), int(max_hp)], Color(0.45, 0.88, 0.55))))
+	var pgrid := _card_grid(_party_list)
+	_grid_add(pgrid, _member_card("S", UIStyle.GOLD, "Shadow Ninja", "Lv %d" % lvl,
+		_chip("HP %d/%d" % [int(hp), int(max_hp)], Color(0.45, 0.88, 0.55))), 380)
 	for cid in PartyMan.recruited:
 		var cinfo := PartyMan.get_info(cid)
 		var cname := String(cinfo.get("name", cid))
@@ -1335,43 +1442,16 @@ func _refresh_party(lvl: int, hp: float, max_hp: float) -> void:
 			cmds.add_child(call_btn)
 			if not PartyMan.can_recruit():
 				cmds.add_child(_body("Party full. Dismiss someone first.", 15, UIStyle.MUTED))
-		_party_list.add_child(card)
+		_grid_add(pgrid, card, 380)
 	if not PartyMan.recruited.is_empty():
 		var hint := "Press V (gamepad: D-pad up) to cycle Follow / Stay / Attack in the field. The blacksmith forges better gear for companions." if not DisplayServer.is_touchscreen_available() else "The blacksmith forges better gear for companions."
 		_party_list.add_child(_body(hint, 15, UIStyle.MUTED))
 	else:
-		var card := _card_box(false, 22)
-		var cv2 := VBoxContainer.new()
-		card.add_child(cv2)
-		cv2.add_child(_body("No companions yet.", 20))
-		cv2.add_child(_body("Some villagers may join you as your legend grows...", 15, UIStyle.MUTED))
-		_party_list.add_child(card)
+		_grid_add(pgrid, _stat_card("Companion", "No companions yet.", UIStyle.BLUE,
+			"Some villagers may join you as your legend grows...", null, 22), 380)
 
 func _member_card(letter: String, col: Color, title: String, sub: String, status: Control) -> PanelContainer:
-	var card := _card_box(false, 14)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
-	card.add_child(row)
-	var badge := UIStyle.badge(letter, col, 48.0)
-	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	row.add_child(badge)
-	var cv := VBoxContainer.new()
-	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cv.add_theme_constant_override("separation", 8)
-	row.add_child(cv)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	cv.add_child(head)
-	var t := VBoxContainer.new()
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	t.add_theme_constant_override("separation", 0)
-	head.add_child(t)
-	t.add_child(_body(title, 18, UIStyle.TEXT))
-	if sub != "":
-		t.add_child(_body(sub, 15, UIStyle.MUTED))
-	head.add_child(status)
-	card.set_meta("col", cv)
-	return card
+	return _stat_card("Leader" if col == UIStyle.GOLD else "Companion", title, col, sub, status, 22)
 
 func _on_save_pressed() -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -1379,7 +1459,8 @@ func _on_save_pressed() -> void:
 		return
 	SaveGame.save_progress(player, _total_kills())
 	AudioMan.play("levelup", 1.3, -6.0)
-	_save_status.text = "Saved to slot %d." % SaveGame.current_slot
+	_save_slot_value.text = "Slot %d" % SaveGame.current_slot
+	_save_status.text = "Saved just now."
 
 func _on_set_stance(cid: String, stance: String) -> void:
 	PartyMan.set_stance(cid, stance)
@@ -1405,21 +1486,22 @@ func _refresh_slot_buttons() -> void:
 		var slot := i + 1
 		var btn := _slot_btns[i]
 		if slot == _slot_armed:
-			btn.text = "Overwrite slot %d?" % slot
-			UIStyle.pill(btn, UIStyle.RED, 17, 230, 48)
+			btn.text = "Overwrite?"
+			UIStyle.pill(btn, UIStyle.RED, 17, 150, 46)
 		elif slot == SaveGame.current_slot:
-			btn.text = "Save to slot %d" % slot
-			UIStyle.pill(btn, Color(0.80, 0.62, 0.26), 17, 230, 48)
+			btn.text = "Save here"
+			UIStyle.pill(btn, Color(0.80, 0.62, 0.26), 17, 150, 46)
 		else:
-			btn.text = "Slot %d" % slot
-			UIStyle.ghost(btn, 17, 230, 48)
-	if _slot_note == null:
-		return
-	var lines: Array[String] = []
-	for slot: int in range(1, SaveGame.SLOTS + 1):
-		var mark := "> " if slot == SaveGame.current_slot else "   "
-		lines.append("%sSlot %d: %s" % [mark, slot, SaveGame.slot_summary(slot)])
-	_slot_note.text = "\n".join(lines)
+			btn.text = "Save here"
+			UIStyle.ghost(btn, 17, 150, 46)
+		if i < _slot_cards.size():
+			# "Lv 19 · 11680 G · 0:30 · Emberfell": level up top, the rest under it.
+			var parts := SaveGame.slot_summary(slot).split("  ·  ")
+			var card := _slot_cards[i]
+			(card.get_meta("value_label") as Label).text = "Empty" if parts[0] == "empty" else parts[0]
+			var sub: Label = card.get_meta("sub_label")
+			sub.text = ("Playing now  ·  " if slot == SaveGame.current_slot else "") + "  ·  ".join(parts.slice(1))
+			sub.visible = sub.text != ""
 
 func _on_dismiss_companion(cid: String) -> void:
 	PartyMan.dismiss(cid)
