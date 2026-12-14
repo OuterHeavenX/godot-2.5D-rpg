@@ -51,6 +51,15 @@ func _ready() -> void:
 	_build_portals()
 	_build_prompt()
 
+## The door prompt steps aside while a menu or the shop is up.
+func _notification(what: int) -> void:
+	if _prompt == null:
+		return
+	if what == NOTIFICATION_PAUSED:
+		_prompt.get_parent().set("visible", false)
+	elif what == NOTIFICATION_UNPAUSED:
+		_prompt.get_parent().set("visible", true)
+
 func _process(_delta: float) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return

@@ -19,12 +19,15 @@ var _shop_panel: Control
 var _title_label: Label
 var _gold_label: Label
 var _items_box: VBoxContainer
+var _card: PanelContainer
+var _line_label: Label
 var _close_btn: Button
 var _player: Node3D
 
 func _ready() -> void:
 	add_to_group("shop_ui")
-	layer = 10
+	# Above the touch controls, the door prompt and the HUD.
+	layer = 20
 	# Must process while paused, or the BUY buttons freeze.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_player = get_tree().get_first_node_in_group("player")
@@ -33,87 +36,140 @@ func _ready() -> void:
 	visible = true
 
 func _build_talk_prompt() -> void:
+	# A floating card at the bottom: what the seller says, and TALK.
 	_talk_prompt = Control.new()
 	_talk_prompt.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_talk_prompt.offset_top = -240
-	_talk_prompt.offset_bottom = -120
+	_talk_prompt.offset_top = -150
+	_talk_prompt.offset_bottom = -24
+	_talk_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_talk_prompt.visible = false
-	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.6)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_talk_prompt.add_child(bg)
-	_greeting_label = Label.new()
-	_greeting_label.text = _greeting
-	_greeting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_talk_prompt.add_child(center)
+	var card := UIStyle.prompt_card()
+	center.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	card.add_child(row)
+	_greeting_label = UIStyle.label(_greeting, 20, UIStyle.TEXT)
+	_greeting_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_greeting_label.custom_minimum_size = Vector2(300, 0)
 	_greeting_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_greeting_label.add_theme_font_size_override("font_size", 24)
-	_greeting_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_greeting_label.offset_top = 8
-	_greeting_label.offset_bottom = -62
-	_talk_prompt.add_child(_greeting_label)
+	_greeting_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_greeting_label)
 	var talk_btn := Button.new()
-	talk_btn.text = "TALK" if DisplayServer.is_touchscreen_available() else "TALK  (E)"
+	talk_btn.text = "SHOP" if DisplayServer.is_touchscreen_available() else "SHOP  (E)"
+	UIStyle.pill(talk_btn, UIStyle.GREEN, 20, 130, 50)
 	talk_btn.focus_mode = Control.FOCUS_NONE
-	talk_btn.custom_minimum_size = Vector2(160, 50)
-	talk_btn.add_theme_font_size_override("font_size", 28)
-	talk_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	talk_btn.offset_left = -80
-	talk_btn.offset_right = 80
-	talk_btn.offset_top = -55
-	talk_btn.offset_bottom = -5
+	talk_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	talk_btn.pressed.connect(_on_talk_pressed)
-	_talk_prompt.add_child(talk_btn)
+	row.add_child(talk_btn)
 	add_child(_talk_prompt)
 
 func _build_shop_panel() -> void:
 	_shop_panel = Control.new()
 	_shop_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_shop_panel.visible = false
-	# Dim background.
+	# Dim the world; a tap outside the card closes the shop.
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.7)
+	dim.color = Color(0.01, 0.015, 0.03, 0.72)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(_on_dim_input)
 	_shop_panel.add_child(dim)
-	# Panel.
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(500, 400)
-	panel.offset_left = -250
-	panel.offset_right = 250
-	panel.offset_top = -200
-	panel.offset_bottom = 200
-	_shop_panel.add_child(panel)
+	_card = PanelContainer.new()
+	_card.add_theme_stylebox_override("panel", UIStyle.panel())
+	_shop_panel.add_child(_card)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	panel.add_child(vbox)
-	# Title (updated by set_shop for each seller).
-	_title_label = Label.new()
-	_title_label.text = _shop_title
-	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 32)
-	vbox.add_child(_title_label)
-	# Gold display.
-	_gold_label = Label.new()
-	_gold_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_gold_label.add_theme_font_size_override("font_size", 24)
-	_gold_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-	vbox.add_child(_gold_label)
-	# Items.
-	_items_box = VBoxContainer.new()
-	_items_box.add_theme_constant_override("separation", 8)
-	vbox.add_child(_items_box)
-	_refresh_items()
-	# Close button.
-	var close_btn := Button.new()
-	close_btn.text = "CLOSE"
-	close_btn.custom_minimum_size = Vector2(200, 50)
-	close_btn.add_theme_font_size_override("font_size", 28)
-	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	close_btn.focus_mode = Control.FOCUS_ALL
+	vbox.add_theme_constant_override("separation", 14)
+	_card.add_child(vbox)
+	# Header: title and the seller's line on the left; gold and the close
+	# button on the right, always on screen however long the list is.
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	vbox.add_child(header)
+	var titles := VBoxContainer.new()
+	titles.add_theme_constant_override("separation", 2)
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(titles)
+	_title_label = UIStyle.label(_shop_title, 28, UIStyle.TEXT)
+	titles.add_child(_title_label)
+	_line_label = UIStyle.label(_greeting, 16, UIStyle.MUTED)
+	_line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	titles.add_child(_line_label)
+	var gold_chip := PanelContainer.new()
+	gold_chip.add_theme_stylebox_override("panel", UIStyle.chip(UIStyle.GOLD))
+	gold_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(gold_chip)
+	_gold_label = UIStyle.label("", 20, UIStyle.GOLD)
+	gold_chip.add_child(_gold_label)
+	var close_btn := UIStyle.close_button()
+	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	close_btn.pressed.connect(_on_close_pressed)
+	header.add_child(close_btn)
 	_close_btn = close_btn
-	vbox.add_child(close_btn)
+	var rule := ColorRect.new()
+	rule.color = Color(1, 1, 1, 0.07)
+	rule.custom_minimum_size = Vector2(0, 1)
+	vbox.add_child(rule)
+	# The wares scroll; drag on a phone, wheel or d-pad elsewhere.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
+	vbox.add_child(scroll)
+	_items_box = VBoxContainer.new()
+	_items_box.add_theme_constant_override("separation", 10)
+	_items_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_items_box)
+	var hint := UIStyle.label("Tap outside or the X to leave" if DisplayServer.is_touchscreen_available() \
+		else "Esc / B to leave", 14, Color(UIStyle.MUTED.r, UIStyle.MUTED.g, UIStyle.MUTED.b, 0.7))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(hint)
+	_refresh_items()
 	add_child(_shop_panel)
+	get_viewport().size_changed.connect(_layout_card)
+	_layout_card()
+
+## Size the card to the screen: as wide as reads well, never taller than
+## the screen with a margin, centred.
+func _layout_card() -> void:
+	if _card == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(vp.x - 32.0, 760.0)
+	var h := minf(vp.y - 32.0, 680.0)
+	_card.position = (vp - Vector2(w, h)) * 0.5
+	_card.size = Vector2(w, h)
+	_card.custom_minimum_size = Vector2(w, h)
+
+func _on_dim_input(event: InputEvent) -> void:
+	var tapped: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventScreenTouch and event.pressed)
+	if tapped and _shop_panel.visible:
+		_on_close_pressed()
+
+## What a row's action is, and its colour.
+func _action_for(item: Dictionary) -> Array:
+	if item.has("sell"):
+		return ["SELL", UIStyle.AMBER]
+	if item.has("craft") or item.has("gear") or item.has("reforge"):
+		return ["FORGE", UIStyle.BLUE]
+	return ["BUY", UIStyle.GREEN]
+
+## A letter badge and colour for a row.
+func _badge_for(item: Dictionary, display_name: String) -> Array:
+	if item.has("sell"):
+		return [display_name.substr(6, 1), UIStyle.AMBER]
+	if item.has("weapon_type") or item.has("reforge"):
+		return ["W", UIStyle.RED]
+	if item.has("craft") or item.has("gear"):
+		return ["F", UIStyle.BLUE]
+	if item.has("cape_level") or item.has("hood_level"):
+		return ["A", Color(0.7, 0.55, 0.95)]
+	if String(item["name"]).begins_with("Potion"):
+		return ["P", Color(0.95, 0.35, 0.45)]
+	return [String(item["name"]).substr(0, 1), UIStyle.GREEN]
 
 func _refresh_items() -> void:
 	# Keep keyboard / gamepad focus on the same row across a rebuild.
@@ -126,10 +182,8 @@ func _refresh_items() -> void:
 		_items_box.remove_child(child)
 		child.queue_free()
 	_update_gold_label()
+	var buttons: Array[Button] = []
 	for item in _items:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		var name_label := Label.new()
 		var display_name: String = item["name"]
 		# Upgrade items show the equipment name.
 		if item["name"] == "CapeUp" and item.has("cape_level"):
@@ -145,38 +199,69 @@ func _refresh_items() -> void:
 		elif item.has("gear"):
 			display_name = "Forge: " + PartyMan.gear_name(String(item["gear"]))
 		elif item.has("sell"):
-			display_name = "Sell: %s (x%d)" % [ItemDB.item_name(String(item["sell"])), _player.item_count(String(item["sell"]))]
-		name_label.text = "%s - %d G\n%s" % [display_name, item["price"], item["desc"]]
-		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		name_label.add_theme_font_size_override("font_size", 22)
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_label)
-		var buy_btn := Button.new()
-		buy_btn.text = "SELL" if item.has("sell") else ("FORGE" if (item.has("craft") or item.has("gear") or item.has("reforge")) else "BUY")
-		buy_btn.custom_minimum_size = Vector2(100, 50)
-		buy_btn.add_theme_font_size_override("font_size", 24)
+			display_name = "Sell: %s" % ItemDB.item_name(String(item["sell"]))
 		# Disable if can't afford or don't meet the level requirement.
 		var can_buy := true
+		var why := ""
 		if _player != null:
 			if not item.has("sell") and _player.get("gold") < item["price"]:
 				can_buy = false
+				why = "Not enough gold"
 			if item.has("req_level") and _player.get("level") < item["req_level"]:
 				can_buy = false
+				why = "Needs Lv %d" % int(item["req_level"])
 			if item.has("craft"):
 				var needs: Dictionary = ItemDB.RECIPES[String(item["craft"])]["needs"]
 				for mat in needs:
 					if not _player.has_item(String(mat), int(needs[mat])):
 						can_buy = false
-		if not can_buy:
-			buy_btn.disabled = true
-		buy_btn.focus_mode = Control.FOCUS_ALL
+						why = "Missing materials"
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UIStyle.card())
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		row.add_child(h)
+		var bdg := _badge_for(item, display_name)
+		h.add_child(UIStyle.badge(String(bdg[0]).to_upper(), bdg[1]))
+		var text := VBoxContainer.new()
+		text.add_theme_constant_override("separation", 2)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(text)
+		var name_row := HBoxContainer.new()
+		name_row.add_theme_constant_override("separation", 10)
+		text.add_child(name_row)
+		var name_label := UIStyle.label(display_name, 19, UIStyle.TEXT)
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_row.add_child(name_label)
+		if item.has("sell"):
+			var owned := UIStyle.label("x%d" % _player.item_count(String(item["sell"])), 15, UIStyle.MUTED)
+			name_row.add_child(owned)
+		var desc := UIStyle.label(String(item["desc"]) if why == "" else "%s  ·  %s" % [item["desc"], why],
+			14, UIStyle.MUTED if why == "" else Color(0.95, 0.55, 0.5))
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.add_child(desc)
+		var side := VBoxContainer.new()
+		side.add_theme_constant_override("separation", 6)
+		side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(side)
+		var price := UIStyle.label("%s%d G" % ["+" if item.has("sell") else "", int(item["price"])], 17, UIStyle.GOLD)
+		price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		side.add_child(price)
+		var act := _action_for(item)
+		var buy_btn := Button.new()
+		buy_btn.text = String(act[0])
+		UIStyle.pill(buy_btn, act[1], 17, 104, 42)
+		buy_btn.disabled = not can_buy
 		buy_btn.pressed.connect(_on_buy_pressed.bind(item))
-		row.add_child(buy_btn)
+		side.add_child(buy_btn)
+		buttons.append(buy_btn)
 		_items_box.add_child(row)
 	if _shop_panel != null and _shop_panel.visible:
 		var keep: Control = null
-		if focus_row >= 0 and focus_row < _items_box.get_child_count():
-			keep = _items_box.get_child(focus_row).get_child(1) as Control
+		if focus_row >= 0 and focus_row < buttons.size():
+			keep = buttons[focus_row]
 		if keep == null or (keep as BaseButton).disabled:
 			keep = _close_btn
 		if focus_row >= 0 or not UIFocus.has_focus_inside(_shop_panel):
@@ -184,7 +269,7 @@ func _refresh_items() -> void:
 
 func _update_gold_label() -> void:
 	if _player != null:
-		_gold_label.text = "Your Gold: %d G" % _player.get("gold")
+		_gold_label.text = "%d G" % _player.get("gold")
 
 ## True while the hero stands at a counter. Opening the shop hides the
 ## prompt but does not mean they walked off, so this is what says whether
@@ -476,6 +561,8 @@ func _on_buy_pressed(item: Dictionary) -> void:
 func _say(line: String) -> void:
 	if _greeting_label != null:
 		_greeting_label.text = line
+	if _line_label != null:
+		_line_label.text = line
 
 ## Set a custom shop inventory (for different sellers). The greeting is
 ## the line shown on the TALK prompt.
@@ -487,3 +574,5 @@ func set_shop(title: String, items: Array, greeting := "") -> void:
 		_greeting_label.text = _greeting
 	if _title_label != null:
 		_title_label.text = _shop_title
+	if _line_label != null:
+		_line_label.text = _greeting

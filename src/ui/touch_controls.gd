@@ -5,14 +5,25 @@ extends CanvasLayer
 ## Uses stylized vector-drawn ActionButtons (no emoji — web fonts lack them).
 
 var _attack_btn: ActionButton
+## A touchscreen has been seen (or reported): the controls belong on screen.
+var _touch_on := false
+const _PauseWatch := preload("res://src/ui/touch_pause_watch.gd")
 var _heavy_btn: ActionButton
 var _lock_btn: ActionButton
 var _sprint_btn: ActionButton
 
 func _ready() -> void:
 	layer = 10
-	visible = DisplayServer.is_touchscreen_available()
+	_touch_on = DisplayServer.is_touchscreen_available()
+	visible = _touch_on
 	_build_buttons()
+	# While a menu, the shop or a conversation pauses the game, the
+	# sticks and buttons step aside instead of covering it. The watcher
+	# keeps running through the pause; the controls themselves do not.
+	var watcher := Node.new()
+	watcher.process_mode = Node.PROCESS_MODE_ALWAYS
+	watcher.set_script(_PauseWatch)
+	add_child(watcher)
 	# Track stamina, lock-on and sprint state.
 	await get_tree().process_frame
 	var player := get_tree().get_first_node_in_group("player")
@@ -114,5 +125,6 @@ func _on_cast_pressed() -> void:
 		player.cast_spell()
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and event.pressed and not visible:
-		visible = true
+	if event is InputEventScreenTouch and event.pressed and not _touch_on:
+		_touch_on = true
+		visible = not get_tree().paused
