@@ -15,12 +15,12 @@ const DEAD_TREE_COUNT := 12
 var _rng := RandomNumberGenerator.new()
 
 # Shared materials.
-var _trunk_mat: StandardMaterial3D
+var _trunk_mat: Material
 var _pine_mat: StandardMaterial3D
 var _oak_mat: StandardMaterial3D
-var _rock_mat: StandardMaterial3D
+var _rock_mat: Material
 var _bush_mat: StandardMaterial3D
-var _dead_mat: StandardMaterial3D
+var _dead_mat: Material
 
 # Unit meshes, scaled per instance by the batch transforms.
 var _batch: PropBatch
@@ -71,12 +71,12 @@ func _random_pos() -> Vector3:
 	return Vector3(_rng.randf_range(-20, -10), 0, _rng.randf_range(36, 44))
 
 func _make_materials() -> void:
-	_trunk_mat = _mat(Color(0.35, 0.25, 0.18))
+	_trunk_mat = LandMats.rock("bark", Color(0.38, 0.28, 0.20), Color(0.29, 0.21, 0.16), 1.2, 1.0)
 	_pine_mat = _mat(Color(0.16, 0.35, 0.20))
 	_oak_mat = _mat(Color(0.22, 0.45, 0.25))
-	_rock_mat = _mat(Color(0.50, 0.50, 0.52))
+	_rock_mat = LandMats.rock("rock", Color(0.52, 0.52, 0.53), Color(0.40, 0.42, 0.38), 2.2, 1.0, 0.3)
 	_bush_mat = _mat(Color(0.25, 0.48, 0.28))
-	_dead_mat = _mat(Color(0.30, 0.24, 0.20))
+	_dead_mat = LandMats.rock("bark", Color(0.33, 0.27, 0.22), Color(0.25, 0.20, 0.17), 1.2, 1.0)
 
 func _mat(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

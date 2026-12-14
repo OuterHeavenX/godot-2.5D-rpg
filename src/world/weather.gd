@@ -157,14 +157,28 @@ func _process(delta: float) -> void:
 		if indoors:
 			water_near = 0.0
 		var density := _base_fog_density + 0.028 * water_near + 0.014 * north \
-			+ 0.020 * ash
+			+ 0.012 * ash
 		_env.fog_density = lerpf(_env.fog_density, density, minf(1.0, delta * 1.5))
 		var tint := _base_fog_color.lerp(Color(0.55, 0.65, 0.78), north * 0.6)
 		tint = tint.lerp(Color(0.34, 0.26, 0.22), ash * 0.75)
 		_env.fog_light_color = _env.fog_light_color.lerp(tint, minf(1.0, delta * 1.5))
+		_push_haze()
 
 func snow_intensity() -> float:
 	return _snow.amount_ratio if _snow.emitting else 0.0
 
 func ash_intensity() -> float:
 	return _ash.amount_ratio if _ash.emitting else 0.0
+
+var _haze_sent := Color(-1, -1, -1)
+
+## The far mountains and the sky's horizon glow wear the colour the fog
+## shows: its light colour at its energy. Sent only when it has moved
+## enough to see, since a change redraws the sky.
+func _push_haze() -> void:
+	var c := _env.fog_light_color * _env.fog_light_energy
+	c.a = 1.0
+	if absf(c.r - _haze_sent.r) + absf(c.g - _haze_sent.g) + absf(c.b - _haze_sent.b) < 0.006:
+		return
+	_haze_sent = c
+	RenderingServer.global_shader_parameter_set("haze_color", c)

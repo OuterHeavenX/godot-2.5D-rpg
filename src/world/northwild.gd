@@ -15,11 +15,11 @@ const ROAD_HALF := 2.5
 
 var _rng := RandomNumberGenerator.new()
 
-var _trunk_mat: StandardMaterial3D
+var _trunk_mat: Material
 var _pine_mat: StandardMaterial3D
-var _rock_mat: StandardMaterial3D
-var _dead_mat: StandardMaterial3D
-var _snow_mat: StandardMaterial3D
+var _rock_mat: Material
+var _dead_mat: Material
+var _snow_mat: Material
 
 # Unit meshes, scaled per instance by the batch transforms.
 var _batch: PropBatch
@@ -71,21 +71,14 @@ func _random_pos() -> Vector3:
 	return Vector3(20, 0, -60)
 
 func _make_materials() -> void:
-	_trunk_mat = StandardMaterial3D.new()
-	_trunk_mat.albedo_color = Color(0.28, 0.20, 0.15)
-	_trunk_mat.roughness = 0.9
+	_trunk_mat = LandMats.rock("bark", Color(0.32, 0.23, 0.17), Color(0.24, 0.18, 0.14), 1.2, 1.0)
 	_pine_mat = StandardMaterial3D.new()
 	_pine_mat.albedo_color = Color(0.16, 0.28, 0.20)  # Darker, colder green.
 	_pine_mat.roughness = 0.85
-	_rock_mat = StandardMaterial3D.new()
-	_rock_mat.albedo_color = Color(0.38, 0.39, 0.42)  # Gray-blue stone.
-	_rock_mat.roughness = 0.95
-	_dead_mat = StandardMaterial3D.new()
-	_dead_mat.albedo_color = Color(0.32, 0.28, 0.25)  # Pale dead wood.
-	_dead_mat.roughness = 0.9
-	_snow_mat = StandardMaterial3D.new()
-	_snow_mat.albedo_color = Color(0.75, 0.78, 0.82)
-	_snow_mat.roughness = 0.7
+	# Gray-blue stone, frost-pale where it faces the sky.
+	_rock_mat = LandMats.rock("rock", Color(0.42, 0.43, 0.47), Color(0.32, 0.33, 0.37), 2.2, 1.0, 0.3)
+	_dead_mat = LandMats.rock("bark", Color(0.36, 0.32, 0.28), Color(0.27, 0.24, 0.22), 1.2, 1.0)
+	_snow_mat = LandMats.rock("snow", Color(0.80, 0.83, 0.88), Color(0.70, 0.74, 0.80), 2.0, 0.8)
 
 ## One mesh per kind of part, shared by every copy of it.
 func _make_meshes() -> void:

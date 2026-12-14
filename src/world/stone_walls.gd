@@ -96,9 +96,7 @@ func _build_pillars() -> void:
 		Vector3(-HALF, 0, WILD_Z), Vector3(HALF, 0, WILD_Z),
 		Vector3(-HALF, 0, NORTH_Z), Vector3(HALF, 0, NORTH_Z),
 	]
-	var stone_mat := StandardMaterial3D.new()
-	stone_mat.albedo_color = Color(0.52, 0.53, 0.56)
-	stone_mat.roughness = 0.9
+	var stone_mat := LandMats.rock("paving", Color(0.56, 0.56, 0.58), Color(0.44, 0.45, 0.46), 2.0, 0.9, 0.3)
 	var pillar_mesh := BoxMesh.new()
 	pillar_mesh.size = Vector3(1.3, WALL_H + 0.7, 1.3)
 	pillar_mesh.material = stone_mat

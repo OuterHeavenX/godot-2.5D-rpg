@@ -27,12 +27,12 @@ const KAEL_SCENE_PATH := "res://src/enemy/kael.tscn"
 
 var _rng := RandomNumberGenerator.new()
 
-var _ash_mat: StandardMaterial3D
-var _char_mat: StandardMaterial3D
-var _basalt_mat: StandardMaterial3D
-var _drift_mat: StandardMaterial3D
+var _ash_mat: Material
+var _char_mat: Material
+var _basalt_mat: Material
+var _drift_mat: Material
 var _ember_mat: StandardMaterial3D
-var _road_mat: StandardMaterial3D
+var _road_mat: Material
 var _wood_mat: StandardMaterial3D
 var _canvas_mat: StandardMaterial3D
 var _glass_mat: StandardMaterial3D
@@ -73,11 +73,12 @@ func _mat(color: Color, rough := 0.95) -> StandardMaterial3D:
 	return m
 
 func _make_materials() -> void:
-	_ash_mat = _mat(Color(0.34, 0.31, 0.29))
-	_char_mat = _mat(Color(0.20, 0.17, 0.16))
-	_basalt_mat = _mat(Color(0.37, 0.36, 0.39), 0.85)
-	_drift_mat = _mat(Color(0.48, 0.45, 0.43))
-	_road_mat = _mat(Color(0.52, 0.49, 0.45))
+	# Ash, cracked and gritty, drifting between warm and cold greys.
+	_ash_mat = LandMats.ground("ash", Color(0.40, 0.36, 0.33), Color(0.27, 0.25, 0.25), 7.0, 1.0)
+	_char_mat = LandMats.rock("bark", Color(0.20, 0.16, 0.14), Color(0.12, 0.10, 0.10), 1.4, 1.1)
+	_basalt_mat = LandMats.rock("rock", Color(0.38, 0.36, 0.38), Color(0.25, 0.24, 0.27), 3.5, 1.1, 0.35)
+	_drift_mat = LandMats.rock("ash", Color(0.50, 0.46, 0.43), Color(0.42, 0.39, 0.37), 5.0, 0.7)
+	_road_mat = LandMats.ground("gravel", Color(0.52, 0.47, 0.42), Color(0.42, 0.38, 0.35), 2.6, 1.0, 0.3)
 	_wood_mat = _mat(Color(0.34, 0.25, 0.18))
 	_canvas_mat = _mat(Color(0.50, 0.40, 0.29))
 	_glass_mat = _mat(Color(0.16, 0.14, 0.17), 0.25)
@@ -216,6 +217,13 @@ func _scatter(batch: PropBatch) -> void:
 	trunk_mesh.height = 1.0
 	trunk_mesh.radial_segments = 6
 	trunk_mesh.material = _char_mat
+	var limb_mesh := CylinderMesh.new()
+	limb_mesh.top_radius = 0.025
+	limb_mesh.bottom_radius = 0.08
+	limb_mesh.height = 1.0
+	limb_mesh.radial_segments = 5
+	limb_mesh.rings = 0
+	limb_mesh.material = _char_mat
 	for i in 260:
 		var p := _wild_pos()
 		var h := _rng.randf_range(1.8, 5.0)
@@ -223,6 +231,10 @@ func _scatter(batch: PropBatch) -> void:
 		var b := Basis(Vector3.FORWARD, lean) * Basis.from_scale(Vector3(1.0, h, 1.0))
 		batch.add("trunk", trunk_mesh, Transform3D(b, p + Vector3(0, h * 0.5, 0)))
 		_collide(body, p + Vector3(0, 1.0, 0), 0.35, 2.0)
+		# Snapped-off limbs, so a dead tree reads as a tree and not a post.
+		var axis := Basis(Vector3.FORWARD, lean) * Vector3.UP
+		for xf in LandMats.limbs(_rng, p, axis, h, _rng.randi_range(0, 3)):
+			batch.add("limb", limb_mesh, xf)
 	# Basalt spikes shouldering up out of the ash.
 	var spike_mesh := CylinderMesh.new()
 	spike_mesh.top_radius = 0.0
@@ -250,6 +262,25 @@ func _scatter(batch: PropBatch) -> void:
 		var r3 := _rng.randf_range(0.9, 2.6)
 		var b3 := Basis.from_scale(Vector3(r3, r3 * 0.22, r3 * _rng.randf_range(0.7, 1.3)))
 		batch.add("drift", drift_mesh, Transform3D(b3, p3 + Vector3(0, 0.05, 0)))
+	# Loose stones and scree, three shapes.
+	for k in 3:
+		var stone := LandMats.stone_mesh(300 + k, 5).duplicate() as ArrayMesh
+		stone.surface_set_material(0, _basalt_mat)
+		for i in 300:
+			var p5 := _wild_pos()
+			var s5 := _rng.randf_range(0.15, 0.6)
+			if _rng.randf() < 0.12:
+				s5 = _rng.randf_range(0.8, 1.5)
+			var b5 := Basis(Vector3.UP, _rng.randf() * TAU) \
+				* Basis.from_scale(Vector3(s5, s5 * _rng.randf_range(0.5, 0.9), s5 * _rng.randf_range(0.7, 1.2)))
+			batch.add("stone%d" % k, stone, Transform3D(b5, p5))
+	# Dead grass: the only thing that still comes up through the ash.
+	var tuft: Mesh = LandMats.tuft(Color(0.24, 0.20, 0.15), Color(0.55, 0.47, 0.34), 1.1)[0]
+	for i in 900:
+		var p6 := _wild_pos()
+		var s6 := _rng.randf_range(0.7, 1.4)
+		batch.add("drygrass", tuft, Transform3D(
+			Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s6, s6, s6)), p6))
 	# Embers still burning in the ash, days or years later.
 	var ember_mesh := BoxMesh.new()
 	ember_mesh.size = Vector3(0.3, 0.18, 0.3)
@@ -302,7 +333,8 @@ func _build_camp(batch: PropBatch) -> void:
 	fm.height = 0.12
 	fm.radial_segments = 20
 	floor_mi.mesh = fm
-	floor_mi.material_override = _road_mat
+	floor_mi.material_override = LandMats.ground("gravel",
+		Color(0.46, 0.40, 0.34), Color(0.38, 0.33, 0.29), 2.6, 1.0)
 	floor_mi.position = c + Vector3(0, 0.12, 0)
 	add_child(floor_mi)
 	# The tower: three stacked blocks, the top one broken open.

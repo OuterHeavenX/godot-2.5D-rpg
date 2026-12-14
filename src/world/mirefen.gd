@@ -28,13 +28,13 @@ const GHOLL_SCENE_PATH := "res://src/enemy/gholl.tscn"
 
 var _rng := RandomNumberGenerator.new()
 
-var _mud_mat: StandardMaterial3D
-var _water_mat: StandardMaterial3D
-var _stone_mat: StandardMaterial3D
+var _mud_mat: Material
+var _water_mat: Material
+var _stone_mat: Material
 var _reed_mat: StandardMaterial3D
-var _willow_mat: StandardMaterial3D
-var _rot_mat: StandardMaterial3D
-var _moss_mat: StandardMaterial3D
+var _willow_mat: Material
+var _rot_mat: Material
+var _moss_mat: Material
 
 ## True on the raised causeway, the one piece of dry footing out here.
 static func is_on_causeway(x: float, z: float, margin := 0.0) -> bool:
@@ -72,17 +72,14 @@ func _mat(color: Color, rough := 0.9) -> StandardMaterial3D:
 	return m
 
 func _make_materials() -> void:
-	_mud_mat = _mat(Color(0.26, 0.24, 0.19))
-	_stone_mat = _mat(Color(0.42, 0.43, 0.40))
+	_mud_mat = LandMats.ground("mud", Color(0.30, 0.27, 0.20), Color(0.20, 0.21, 0.15), 6.0, 1.1)
+	# Old dressed stone, green with damp low down.
+	_stone_mat = LandMats.rock("paving", Color(0.46, 0.47, 0.43), Color(0.34, 0.38, 0.31), 2.6, 1.0, 0.45)
 	_reed_mat = _mat(Color(0.42, 0.44, 0.24))
-	_willow_mat = _mat(Color(0.28, 0.24, 0.19))
-	_rot_mat = _mat(Color(0.32, 0.34, 0.25))
-	_moss_mat = _mat(Color(0.30, 0.37, 0.28))
-	_water_mat = StandardMaterial3D.new()
-	_water_mat.albedo_color = Color(0.10, 0.17, 0.14, 0.80)
-	_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_water_mat.roughness = 0.12
-	_water_mat.metallic = 0.45
+	_willow_mat = LandMats.rock("bark", Color(0.31, 0.27, 0.21), Color(0.22, 0.21, 0.16), 1.3, 1.1)
+	_rot_mat = LandMats.rock("mud", Color(0.33, 0.33, 0.24), Color(0.24, 0.26, 0.18), 4.0, 1.0)
+	_moss_mat = LandMats.rock("mud", Color(0.30, 0.38, 0.24), Color(0.22, 0.29, 0.18), 2.5, 0.9)
+	_water_mat = LandMats.water(Color(0.07, 0.12, 0.11), Color(0.23, 0.28, 0.13), 0.78, 0.32)
 
 func _build_ground() -> void:
 	var width := EAST_EDGE - WEST_EDGE
@@ -274,6 +271,21 @@ func _scatter(batch: PropBatch) -> void:
 		var r3 := _rng.randf_range(0.8, 2.4)
 		var b3 := Basis.from_scale(Vector3(r3, r3 * 0.3, r3 * _rng.randf_range(0.7, 1.3)))
 		batch.add("hummock", hummock, Transform3D(b3, p3 + Vector3(0, 0.08, 0)))
+	# Sedge in clumps along the shallows, and stones breaking the surface.
+	var sedge: Mesh = LandMats.tuft(Color(0.16, 0.22, 0.12), Color(0.46, 0.50, 0.26), 1.5)[0]
+	for i in 700:
+		var p6 := _wet_pos()
+		var s6 := _rng.randf_range(0.8, 1.5)
+		batch.add("sedge", sedge, Transform3D(
+			Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s6, s6, s6)), p6))
+	for k in 2:
+		var rock := LandMats.stone_mesh(410 + k, 5).duplicate() as ArrayMesh
+		rock.surface_set_material(0, _rot_mat)
+		for i in 160:
+			var p7 := _wet_pos()
+			var s7 := _rng.randf_range(0.3, 0.9)
+			batch.add("fenstone%d" % k, rock, Transform3D(
+				Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s7, s7 * 0.7, s7)), p7))
 	# Sunken pillars: whatever stood here before the water came.
 	var pillar := BoxMesh.new()
 	pillar.size = Vector3(0.9, 1.0, 0.9)
