@@ -511,6 +511,8 @@ func _run() -> void:
 	_check(player.item_count("black_pearl") == 4 and String(player.get("accessory")) == "bone_charm", "load restores items and accessory")
 	_check(player.skill_rank("keen_edge") == 2 and int(player.get("skill_points")) == 3, "load restores skills")
 	_check(_pm.gear_level("mira") == 1 and _pm.is_recruited("mira"), "load restores party gear")
+	if player.global_position.distance_to(Vector3(3, 0.1, 5)) >= 0.5:
+		print("  hero is at ", player.global_position)
 	_check(player.global_position.distance_to(Vector3(3, 0.1, 5)) < 0.5, "load restores position")
 	_check(_qm.get_state("the_frozen_heart") == QuestDB.State.TURNED_IN,
 		"load restores quest states")
