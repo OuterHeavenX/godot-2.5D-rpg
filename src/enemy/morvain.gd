@@ -38,6 +38,7 @@ func _ready() -> void:
 	windup_time = 1.0
 	xp_reward = 800
 	voice = "growl"
+	sound_kit = "golem"
 	voice_pitch = 0.5
 	avoid_lake = false
 	# Never leaves the arena. The arena itself sets the real circle when it
@@ -325,6 +326,7 @@ func _die() -> void:
 	body_cs.set_deferred("disabled", true)
 	_warn_label.visible = false
 	AudioMan.play("bone_die", 1.0, -2.0)
+	FoeVoice.play(self, "die")
 	# Shatter: bursts of ice where it stood.
 	var scene := get_tree().current_scene
 	HitEffects.burst(scene, global_position + Vector3(0, 2.5, 0), Color(0.6, 0.85, 1.0))

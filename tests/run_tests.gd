@@ -611,6 +611,16 @@ func _run() -> void:
 	tap.pressed = true
 	shop_ui.call("_on_dim_input", tap)
 	_check(not bool(shop_ui.call("is_shop_open")), "a tap outside the shop card closes it")
+	var am := root.get_node_or_null("AudioMan")
+	var kits_ok := am != null
+	if am != null:
+		var sfx: Dictionary = am.get("_sfx")
+		for kit in FoeVoice.KITS:
+			for ev in FoeVoice.KITS[kit]:
+				for v in FoeVoice.KITS[kit][ev]:
+					if not sfx.has(v[0]):
+						kits_ok = false
+	_check(kits_ok, "every enemy sound kit plays sounds that are loaded")
 	shop_ui.call("hide_talk_prompt")
 	cmenu.call("toggle")
 	await _frames(2)

@@ -23,6 +23,7 @@ func _init() -> void:
 	gold_max = 45
 	hit_reach = 1.4
 	voice = "growl"
+	sound_kit = "wight"
 	voice_pitch = 0.55
 	drops = [["potion", 0.45, 1, 1], ["bog_iron", 0.55, 1, 2],
 		["black_pearl", 0.25, 1, 1]]

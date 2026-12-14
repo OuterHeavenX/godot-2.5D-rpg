@@ -25,6 +25,7 @@ func _init() -> void:
 	gold_min = 14
 	gold_max = 34
 	voice = "growl"
+	sound_kit = "reaver"
 	voice_pitch = 1.15
 	drops = [["potion", 0.35, 1, 1], ["ash_cinder", 0.55, 1, 2],
 		["stolen_trinket", 0.2, 1, 1]]

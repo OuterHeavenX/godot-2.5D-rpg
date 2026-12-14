@@ -44,6 +44,7 @@ func _init() -> void:
 	xp_reward = 1600
 	hit_reach = 1.5
 	voice = "growl"
+	sound_kit = "beast"
 	voice_pitch = 0.45
 	avoid_lake = false
 	drops = []
@@ -264,6 +265,7 @@ func _on_player_died() -> void:
 func _die() -> void:
 	_begin_death()
 	AudioMan.play("squish", 0.4, 2.0)
+	FoeVoice.play(self, "die")
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 1.5, 0),
 		Color(0.35, 0.7, 0.45))
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 1.0, 0),

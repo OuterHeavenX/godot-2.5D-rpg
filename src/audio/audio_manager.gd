@@ -26,10 +26,22 @@ const BOSS_RANGE := 30.0
 ## circling the edge of an arena does not flip the music back and forth.
 const BOSS_LEAVE_RANGE := 38.0
 const SFX_NAMES := ["swing", "hit", "bone_hit", "bone_die", "dodge", "levelup", "click",
-	"potion", "potion_drink", "cast", "heal", "step", "growl", "squish", "wisp", "laugh"]
+	"potion", "potion_drink", "cast", "heal", "step", "growl", "squish", "wisp", "laugh",
+	# Foe voices and moves (generated): see FoeVoice for who uses which.
+	"foe_whoosh", "foe_thud", "foe_rattle", "foe_clank", "foe_roar", "foe_snarl", "foe_grunt",
+	"foe_grunt2", "foe_warcry", "foe_deathcry", "foe_moan", "foe_screech", "foe_whisper",
+	"foe_gurgle", "foe_hiss", "foe_rumble", "foe_cackle"]
+## Positional players for sounds that come from somewhere in the world.
+const POOL_3D_SIZE := 12
+## Past this a positional sound is not played at all.
+const HEAR_RANGE := 32.0
 
 var _sfx: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
+var _pool_3d: Array[AudioStreamPlayer3D] = []
+## Last time (msec) each sound started at a position: a pack of foes
+## shouting the same line in one frame is one shout, not eight.
+var _last_3d := {}
 var _streams: Dictionary = {}
 var _music_a: AudioStreamPlayer
 var _music_b: AudioStreamPlayer
@@ -47,6 +59,14 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_pool.append(p)
+	for i in POOL_3D_SIZE:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.unit_size = 7.0
+		p3.max_distance = HEAR_RANGE
+		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3.panning_strength = 0.6
+		add_child(p3)
+		_pool_3d.append(p3)
 	for n in SFX_NAMES:
 		var path := "res://src/audio/sfx/%s.ogg" % n
 		if not ResourceLoader.exists(path):
@@ -152,6 +172,31 @@ func play(sfx_name: String, pitch := 1.0, vol_db := 0.0) -> void:
 		if not p.playing:
 			p.stream = _sfx[sfx_name]
 			p.pitch_scale = pitch * randf_range(0.96, 1.04)
+			p.volume_db = vol_db
+			p.play()
+			return
+
+## Play a named SFX from a point in the world: it pans with the camera and
+## fades with distance. Repeats of the same sound within a short window are
+## dropped, and nothing past HEAR_RANGE from the camera is played.
+func play_at(sfx_name: String, pos: Vector3, pitch := 1.0, vol_db := 0.0, min_gap_ms := 90) -> void:
+	if not sfx_enabled or not _sfx.has(sfx_name):
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		play(sfx_name, pitch, vol_db)
+		return
+	if cam.global_position.distance_to(pos) > HEAR_RANGE:
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_last_3d.get(sfx_name, -100000)) < min_gap_ms:
+		return
+	_last_3d[sfx_name] = now
+	for p in _pool_3d:
+		if not p.playing:
+			p.stream = _sfx[sfx_name]
+			p.global_position = pos
+			p.pitch_scale = pitch * randf_range(0.94, 1.06)
 			p.volume_db = vol_db
 			p.play()
 			return

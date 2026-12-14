@@ -24,6 +24,11 @@ var gold_max := 15
 var hit_reach := 1.25
 # Sound played when this foe notices the party ("" for silent).
 var voice := "bone_hit"
+# What it sounds like (see FoeVoice). "" falls back on `voice` alone.
+var sound_kit := "bone"
+## Pitch for the whole kit: bigger foes sound deeper.
+var kit_pitch := 1.0
+var _idle_voice := randf_range(2.0, 9.0)
 var voice_pitch := 0.7
 # Drop table: [item_id, chance, min, max]. See ItemDB.
 var drops := [["potion", 0.40, 1, 1], ["bone_shard", 0.55, 1, 2]]
@@ -157,6 +162,8 @@ func _physics_process(delta: float) -> void:
 		dist = to_player.length()
 
 	var state_now := _state
+	if _state == "wander" or _state == "chase":
+		_idle_voice = FoeVoice.tick_idle(self, _idle_voice, delta)
 	if core.process_moves(delta, player, dist):
 		state_now = "" # stagger or a special attack drives this frame
 	match state_now:
@@ -174,6 +181,7 @@ func _physics_process(delta: float) -> void:
 				_state = "windup"
 				_windup_timer = windup_time
 				_warn_label.visible = true
+				FoeVoice.play(self, "windup", 0.7)
 				core.telegraph_windup(windup_time + SWING_DELAY)
 			else:
 				_move_toward(to_player.normalized(), chase_speed, delta)
@@ -194,6 +202,7 @@ func _physics_process(delta: float) -> void:
 				_state = "attack"
 				_attack_cd = attack_cooldown
 				_warn_label.visible = false
+				FoeVoice.play(self, "swing")
 				_play(anim_attack)
 				_swing_age = 0.0
 				if _swing_tw != null:
@@ -289,7 +298,7 @@ func _spawn_drops() -> void:
 
 ## The foe has spotted the party: a voice line, if it has one.
 func _on_aggro() -> void:
-	if voice != "":
+	if not FoeVoice.play(self, "aggro") and voice != "":
 		AudioMan.play(voice, voice_pitch, -6.0)
 
 func _wander(delta: float) -> void:
@@ -368,7 +377,8 @@ func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 		return
 	if dot:
 		return
-	AudioMan.play("bone_hit", 1.0, -3.0)
+	if not FoeVoice.play(self, "hurt"):
+		AudioMan.play("bone_hit", 1.0, -3.0)
 	_hit_timer = 0.45
 	# Flinch only when free: a foe mid-swing keeps its telegraphed blow.
 	if _state in ["wander", "chase"]:
@@ -441,7 +451,8 @@ func _begin_death() -> void:
 
 func _die() -> void:
 	_begin_death()
-	AudioMan.play("bone_die", 0.8, -2.0)
+	if not FoeVoice.play(self, "die"):
+		AudioMan.play("bone_die", 0.8, -2.0)
 	# Award XP and gold to the player.
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_method("gain_xp"):

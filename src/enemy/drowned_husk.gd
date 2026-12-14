@@ -18,6 +18,7 @@ func _init() -> void:
 	windup_time = 0.9
 	xp_reward = 45
 	voice = "growl"
+	sound_kit = "husk"
 	voice_pitch = 0.8
 	drops = [["potion", 0.40, 1, 1], ["bone_shard", 0.4, 1, 1], ["black_pearl", 0.5, 1, 2]]
 	# The husks shamble along the black water's edge, and lurk in it.

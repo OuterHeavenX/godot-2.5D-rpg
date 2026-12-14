@@ -24,6 +24,8 @@ func _ready() -> void:
 	attack_cooldown = 2.2
 	windup_time = 0.9
 	xp_reward = 400
+	sound_kit = "wight"
+	kit_pitch = 0.8
 	avoid_lake = false
 	# Island bounds: never leaves.
 	roam_min = Vector2(34.0, 51.0)
@@ -97,6 +99,7 @@ func _on_player_died() -> void:
 func _die() -> void:
 	_begin_death()
 	AudioMan.play("bone_die", 0.6, 2.0)
+	FoeVoice.play(self, "die")
 	# Big burst where he fell.
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 1.5, 0))
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 1.0, 0))

@@ -23,6 +23,7 @@ func _init() -> void:
 	windup_time = 0.8
 	xp_reward = 38
 	voice = "growl"
+	sound_kit = "pumpkin"
 	voice_pitch = 1.3
 	drops = [["potion", 0.40, 1, 1], ["ember_seed", 0.6, 1, 2]]
 	roam_min = Vector2(-24.0, 40.0)

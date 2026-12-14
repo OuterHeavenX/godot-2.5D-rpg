@@ -27,6 +27,8 @@ func _init() -> void:
 	gold_min = 25
 	gold_max = 55
 	voice = "wisp"
+	sound_kit = "ghost"
+	kit_pitch = 0.85
 	voice_pitch = 0.7
 	drops = [["potion", 0.35, 1, 1], ["grave_dust", 0.6, 1, 2]]
 	roam_min = Vector2(-30.0, 195.0)

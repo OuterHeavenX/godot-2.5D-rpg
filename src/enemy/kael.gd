@@ -46,6 +46,8 @@ func _init() -> void:
 	xp_reward = 1200
 	hit_reach = 1.6
 	voice = "growl"
+	sound_kit = "reaver"
+	kit_pitch = 0.75
 	voice_pitch = 0.75
 	avoid_lake = false
 	drops = []
@@ -215,6 +217,7 @@ func _on_player_died() -> void:
 func _die() -> void:
 	_begin_death()
 	AudioMan.play("bone_die", 0.6, 2.0)
+	FoeVoice.play(self, "die")
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 1.5, 0))
 	HitEffects.burst(get_tree().current_scene, global_position + Vector3(0, 1.0, 0))
 	var player := get_tree().get_first_node_in_group("player")

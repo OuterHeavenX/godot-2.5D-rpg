@@ -22,6 +22,11 @@ var gold_min := 5
 var gold_max := 15
 # Sound played when this foe notices the party ("" for silent).
 var voice := ""
+# What it sounds like (see FoeVoice). "" falls back on `voice` alone.
+var sound_kit := ""
+## Pitch for the whole kit: bigger foes sound deeper.
+var kit_pitch := 1.0
+var _idle_voice := randf_range(2.0, 9.0)
 var voice_pitch := 1.0
 # Drop table: [item_id, chance, min, max]. See ItemDB.
 var drops := [["potion", 0.40, 1, 1]]
@@ -185,13 +190,15 @@ func _physics_process(delta: float) -> void:
 		dist = to_player.length()
 
 	var state_now := _state
+	if _state == "wander" or _state == "chase":
+		_idle_voice = FoeVoice.tick_idle(self, _idle_voice, delta)
 	if core.process_moves(delta, player, dist):
 		state_now = ""
 	match state_now:
 		"wander":
 			if dist < aggro_range:
 				_state = "chase"
-				if voice != "":
+				if not FoeVoice.play(self, "aggro") and voice != "":
 					AudioMan.play(voice, voice_pitch, -6.0)
 			else:
 				_wander(delta)
@@ -203,6 +210,7 @@ func _physics_process(delta: float) -> void:
 				_state = "windup"
 				_windup_timer = windup_time
 				_warn_label.visible = true
+				FoeVoice.play(self, "windup", 0.7)
 				core.telegraph_windup(windup_time + SWING_DELAY)
 			else:
 				_move_toward(to_player.normalized(), chase_speed, delta)
@@ -217,6 +225,7 @@ func _physics_process(delta: float) -> void:
 				_state = "attack"
 				_attack_cd = attack_cooldown
 				_warn_label.visible = false
+				FoeVoice.play(self, "swing")
 				_on_attack_start()
 				_swing_age = 0.0
 				if _swing_tw != null:
@@ -370,7 +379,8 @@ func take_damage(amount: float, from_pos: Vector3, info := {}) -> void:
 		return
 	if dot:
 		return
-	AudioMan.play("bone_hit", 1.0, -3.0)
+	if not FoeVoice.play(self, "hurt"):
+		AudioMan.play("bone_hit", 1.0, -3.0)
 	_hit_timer = 0.45
 	if _state in ["wander", "chase"]:
 		var away: Vector3 = global_position - from_pos
@@ -476,7 +486,8 @@ func _die() -> void:
 	if body_cs != null:
 		body_cs.set_deferred("disabled", true)
 	_warn_label.visible = false
-	AudioMan.play("bone_die", 0.8, -2.0)
+	if not FoeVoice.play(self, "die"):
+		AudioMan.play("bone_die", 0.8, -2.0)
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_method("gain_xp"):
 		player.gain_xp(xp_reward)

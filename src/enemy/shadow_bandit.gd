@@ -19,6 +19,7 @@ func _init() -> void:
 	windup_time = 0.45
 	xp_reward = 35
 	voice = "laugh"
+	sound_kit = "bandit"
 	voice_pitch = 1.0
 	drops = [["potion", 0.30, 1, 1], ["stolen_trinket", 0.35, 1, 1]]
 	# Bandits haunt the western wilds, away from the skeletons.
