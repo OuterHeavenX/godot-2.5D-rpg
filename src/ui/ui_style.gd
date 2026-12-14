@@ -84,11 +84,12 @@ static func pill(b: Button, col: Color, font_size := 18, min_w := 110.0, min_h :
 ## A quiet button: outline only (BACK, CLOSE, secondary choices).
 static func ghost(b: Button, font_size := 18, min_w := 110.0, min_h := 44.0) -> Button:
 	pill(b, SURFACE, font_size, min_w, min_h)
-	var normal := box(Color(1, 1, 1, 0.04), 22, Color(1, 1, 1, 0.18), 1, 10)
+	# Solid (not see-through) so it reads the same over any backdrop.
+	var normal := box(Color(0.16, 0.175, 0.225, 0.92), 22, Color(1, 1, 1, 0.16), 1, 10)
 	normal.content_margin_left = 18
 	normal.content_margin_right = 18
 	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(1, 1, 1, 0.10)
+	hover.bg_color = Color(0.21, 0.23, 0.29, 0.95)
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_color_override("font_color", TEXT)
@@ -112,11 +113,11 @@ static func close_button() -> Button:
 		var s := b.get_theme_stylebox(state) as StyleBoxFlat
 		if s != null:
 			s = s.duplicate() as StyleBoxFlat
-			s.set_corner_radius_all(24)
+			s.set_corner_radius_all(23)
 			s.content_margin_left = 0
 			s.content_margin_right = 0
 			b.add_theme_stylebox_override(state, s)
-	b.add_theme_stylebox_override("focus", focus_ring(24))
+	b.add_theme_stylebox_override("focus", focus_ring(23))
 	b.tooltip_text = "Close"
 	return b
 

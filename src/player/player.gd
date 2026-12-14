@@ -669,7 +669,7 @@ func _footsteps(delta: float) -> void:
 	var stride := 1.5 if sprinting else 1.1
 	if _step_dist >= stride:
 		_step_dist = 0.0
-		AudioMan.play("step", randf_range(0.9, 1.1), -14.0)
+		AudioMan.play("step", randf_range(0.85, 1.05), -20.0)
 
 ## Toggle sprint on/off (run button or F key).
 func toggle_sprint() -> void:

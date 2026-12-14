@@ -1,16 +1,17 @@
 extends CanvasLayer
-## Full-screen game menu: STATUS / ITEMS / EQUIP / MAGIC / QUESTS / SAVE / CONFIG.
+## Game menu: one floating card with tabs for STATUS / ITEMS / EQUIP / ARMS /
+## SKILLS / MAGIC / QUESTS / PARTY / SAVE / CONFIG, styled with UIStyle.
 ## Toggle with ESC / Tab (gamepad Start) or the floating menu button.
 ## Pauses the game while open.
-## Built in code for a cohesive JRPG look.
 
 const GOLD := Color(0.95, 0.78, 0.38)
-const GOLD_DIM := Color(0.72, 0.62, 0.42)
-const INK := Color(0.93, 0.94, 1.0)
 const PORTRAIT := preload("res://src/ui/portrait.gd")
 const TABS := ["STATUS", "ITEMS", "EQUIP", "ARMS", "SKILLS", "MAGIC", "QUESTS", "PARTY", "SAVE", "CONFIG"]
 
 var _menu_root: Control
+var _card: PanelContainer
+var _gold_label: Label
+var _wide := true  # card wide enough for side-by-side detail panels
 var _menu_btn: ActionButton
 var _open := false
 var _tab_index := 0
@@ -19,9 +20,9 @@ var _pages: Array[Control] = []
 var _page_scroll: ScrollContainer
 # Sidebar refs.
 var _side_level: Label
-var _side_hp_fill: ColorRect
+var _side_hp_fill: Control
 var _side_hp_label: Label
-var _side_xp_fill: ColorRect
+var _side_xp_fill: Control
 var _side_xp_label: Label
 # Page refs.
 var _stat_values := {}
@@ -104,6 +105,9 @@ func toggle() -> void:
 		_refresh()
 		_select_tab(0)
 		_menu_root.visible = true
+		# The card has its own close button; the corner one steps aside.
+		_menu_btn.visible = false
+		_layout_card()
 		_update_pause()
 		_menu_root.modulate.a = 0.0
 		var tw := create_tween()
@@ -112,6 +116,7 @@ func toggle() -> void:
 	else:
 		UIFocus.release(_menu_root)
 		_menu_root.visible = false
+		_menu_btn.visible = true
 		_update_pause()
 
 ## Returns true if the menu is currently open.
@@ -146,107 +151,113 @@ func _build_button() -> void:
 	_menu_btn.triggered.connect(toggle)
 	add_child(_menu_btn)
 
-func _panel_style() -> StyleBoxFlat:
-	var style := UIStyle.box(UIStyle.BG, 20, UIStyle.EDGE, 1, 20)
-	style.content_margin_left = 24
-	style.content_margin_right = 24
-	style.shadow_color = Color(0, 0, 0, 0.45)
-	style.shadow_size = 18
-	style.shadow_offset = Vector2(0, 6)
-	return style
-
 func _build_menu() -> void:
 	_menu_root = Control.new()
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_root.visible = false
 	add_child(_menu_root)
 
+	# The world stays faintly visible behind a deep dim.
 	var bg := ColorRect.new()
-	bg.color = Color(0.015, 0.02, 0.045, 0.96)
+	bg.color = Color(0.01, 0.015, 0.035, 0.82)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_root.add_child(bg)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_root.add_child(margin)
-
-	# Vertical stack: header, tab bar, content. The content scrolls.
+	# One floating card holds everything; it follows the screen size.
+	_card = PanelContainer.new()
+	var cs := UIStyle.panel()
+	cs.content_margin_left = 22
+	cs.content_margin_right = 22
+	cs.content_margin_top = 18
+	cs.content_margin_bottom = 14
+	_card.add_theme_stylebox_override("panel", cs)
+	_menu_root.add_child(_card)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 14)
+	_card.add_child(vbox)
 
-	# ---- header: portrait, name/level, bars
-	var header := PanelContainer.new()
-	header.add_theme_stylebox_override("panel", _panel_style())
-	vbox.add_child(header)
+	# ---- header: portrait, name and level, HP / XP, gold, close
 	var hh := HBoxContainer.new()
-	hh.add_theme_constant_override("separation", 14)
-	header.add_child(hh)
+	hh.add_theme_constant_override("separation", 16)
+	vbox.add_child(hh)
 	var portrait := PORTRAIT.new()
-	portrait.portrait_size = 110.0
+	portrait.portrait_size = 72.0
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hh.add_child(portrait)
 	var hinfo := VBoxContainer.new()
 	hinfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hinfo.alignment = BoxContainer.ALIGNMENT_CENTER
-	hinfo.add_theme_constant_override("separation", 4)
+	hinfo.add_theme_constant_override("separation", 8)
 	hh.add_child(hinfo)
 	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 12)
+	title_row.add_theme_constant_override("separation", 10)
 	hinfo.add_child(title_row)
-	title_row.add_child(_label("Shadow Ninja", 20, GOLD))
-	_side_level = _label("Lv 1", 24, INK)
-	title_row.add_child(_side_level)
-	_side_hp_label = _label("", 14, GOLD_DIM)
-	hinfo.add_child(_side_hp_label)
-	_side_hp_fill = _bar(hinfo, Color(0.35, 0.85, 0.4))
-	_side_xp_label = _label("", 14, GOLD_DIM)
-	hinfo.add_child(_side_xp_label)
-	_side_xp_fill = _bar(hinfo, Color(0.65, 0.4, 1.0))
+	var nm := UIStyle.label("Shadow Ninja", 22, UIStyle.TEXT)
+	title_row.add_child(nm)
+	var lv_chip := PanelContainer.new()
+	lv_chip.add_theme_stylebox_override("panel", UIStyle.chip(UIStyle.GOLD))
+	lv_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(lv_chip)
+	_side_level = UIStyle.label("Lv 1", 15, UIStyle.GOLD)
+	lv_chip.add_child(_side_level)
+	var bars := HBoxContainer.new()
+	bars.add_theme_constant_override("separation", 18)
+	hinfo.add_child(bars)
+	var hp_col := _meter(bars, "HP", Color(0.36, 0.84, 0.48))
+	_side_hp_label = hp_col[0]
+	_side_hp_fill = hp_col[1]
+	var xp_col := _meter(bars, "XP", Color(0.62, 0.45, 1.0))
+	_side_xp_label = xp_col[0]
+	_side_xp_fill = xp_col[1]
+	var gold_chip := PanelContainer.new()
+	gold_chip.add_theme_stylebox_override("panel", UIStyle.chip(UIStyle.GOLD))
+	gold_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hh.add_child(gold_chip)
+	_gold_label = UIStyle.label("0 G", 17, UIStyle.GOLD)
+	gold_chip.add_child(_gold_label)
+	var close_btn := UIStyle.close_button()
+	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	close_btn.pressed.connect(toggle)
+	hh.add_child(close_btn)
 
-	# ---- tab bar: all tabs + CLOSE, always visible, no scrolling
-	var tab_panel := PanelContainer.new()
-	tab_panel.add_theme_stylebox_override("panel", _panel_style())
-	vbox.add_child(tab_panel)
-	# A flow, not a row: on a phone held upright the tabs wrap onto a
-	# second line instead of pushing the whole menu off the screen.
-	var tab_bar := HFlowContainer.new()
-	tab_bar.add_theme_constant_override("h_separation", 6)
-	tab_bar.add_theme_constant_override("v_separation", 6)
-	tab_bar.alignment = FlowContainer.ALIGNMENT_CENTER
-	tab_panel.add_child(tab_bar)
+	# ---- tabs: a pill track that scrolls sideways when it runs out of room
+	var track := PanelContainer.new()
+	var ts := UIStyle.box(Color(1, 1, 1, 0.035), 26, Color(1, 1, 1, 0.06), 1, 5)
+	track.add_theme_stylebox_override("panel", ts)
+	vbox.add_child(track)
+	var tab_scroll := ScrollContainer.new()
+	tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	tab_scroll.follow_focus = true
+	track.add_child(tab_scroll)
+	var tab_bar := HBoxContainer.new()
+	tab_bar.add_theme_constant_override("separation", 4)
+	tab_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_scroll.add_child(tab_bar)
 	for i in TABS.size():
 		var b := _make_tab(TABS[i])
 		b.pressed.connect(_select_tab.bind(i))
 		tab_bar.add_child(b)
 		_tab_btns.append(b)
-	var close_btn := _make_tab("CLOSE")
-	close_btn.add_theme_color_override("font_color", UIStyle.RED)
-	close_btn.add_theme_color_override("font_focus_color", UIStyle.RED)
-	close_btn.add_theme_color_override("font_hover_color", UIStyle.RED.lightened(0.25))
-	close_btn.pressed.connect(toggle)
-	tab_bar.add_child(close_btn)
+	tab_scroll.resized.connect(func() -> void:
+		tab_bar.custom_minimum_size.x = tab_scroll.size.x)
 
-	# ---- content pages: the panel takes the rest of the screen and the
-	# page scrolls inside it (SKILLS, QUESTS and a long bag outgrow a
-	# landscape phone). Focus drags the scroll along for the d-pad.
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _panel_style())
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(panel)
+	# ---- content: scrolls inside the card; focus drags the scroll along.
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
-	panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
 	_page_scroll = scroll
-	var content := VBoxContainer.new()
+	var content := MarginContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("margin_left", 2)
+	content.add_theme_constant_override("margin_right", 12)
+	content.add_theme_constant_override("margin_bottom", 8)
 	scroll.add_child(content)
+	var pages := VBoxContainer.new()
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(pages)
 	_pages = [
 		_build_status_page(),
 		_build_items_page(),
@@ -260,18 +271,23 @@ func _build_menu() -> void:
 		_build_config_page(),
 	]
 	for p in _pages:
-		content.add_child(p)
+		pages.add_child(p)
+	get_viewport().size_changed.connect(_layout_card)
+	_layout_card()
+
+## The card fills a phone and stays a comfortable size on a big screen.
+func _layout_card() -> void:
+	if _card == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var m := 12.0 if vp.x < 900.0 else 24.0
+	var max_h := 860.0 if vp.x >= vp.y else 4000.0
+	var sz := Vector2(minf(vp.x - m * 2.0, 1180.0), minf(vp.y - m * 2.0, max_h))
+	_card.position = (vp - sz) * 0.5
+	_card.size = sz
+	_wide = sz.x >= 860.0
 
 # ---------------------------------------------------------------- widgets
-
-func _label(text: String, size: int, color: Color) -> Label:
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.add_theme_font_size_override("font_size", size)
-	lbl.add_theme_color_override("font_color", color)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return lbl
 
 func _spacer(h: int) -> Control:
 	var c := Control.new()
@@ -279,19 +295,31 @@ func _spacer(h: int) -> Control:
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
 
-## Thin bar; returns the fill ColorRect. Caller sets fill.anchor_right 0..1.
-func _bar(parent: Control, color: Color) -> ColorRect:
-	var wrap := Control.new()
-	wrap.custom_minimum_size = Vector2(0, 12)
+## A labelled meter for the header: name and numbers above a rounded bar.
+## Returns [value label, fill].
+func _meter(parent: Control, title: String, color: Color) -> Array:
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	parent.add_child(col)
+	var row := HBoxContainer.new()
+	col.add_child(row)
+	var t := UIStyle.label(title, 15, UIStyle.MUTED)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(t)
+	var v := UIStyle.label("", 15, UIStyle.TEXT)
+	row.add_child(v)
+	return [v, _bar(col, color)]
+
+## Rounded bar; returns the fill. Caller sets fill.anchor_right 0..1.
+func _bar(parent: Control, color: Color) -> Control:
+	var wrap := Panel.new()
+	wrap.custom_minimum_size = Vector2(0, 8)
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_theme_stylebox_override("panel", UIStyle.box(Color(1, 1, 1, 0.08), 4, Color(), 0, 0))
 	parent.add_child(wrap)
-	var bg := ColorRect.new()
-	bg.color = Color(0.0, 0.0, 0.0, 0.55)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wrap.add_child(bg)
-	var fill := ColorRect.new()
-	fill.color = color
+	var fill := Panel.new()
+	fill.add_theme_stylebox_override("panel", UIStyle.box(color, 4, Color(), 0, 0))
 	fill.anchor_right = 0.0
 	fill.anchor_bottom = 1.0
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -300,9 +328,9 @@ func _bar(parent: Control, color: Color) -> ColorRect:
 
 func _make_tab(text: String) -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = text.capitalize()
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.custom_minimum_size = Vector2(0, 48)
+	b.custom_minimum_size = Vector2(0, 44)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 18)
 	b.focus_mode = Control.FOCUS_ALL
@@ -335,12 +363,43 @@ func _page() -> VBoxContainer:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return v
 
-func _header(text: String) -> Label:
-	var h := _label(text, 30, GOLD)
+## Page title with a muted line under it.
+func _header(text: String, sub := "") -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := UIStyle.label(text.capitalize(), 26, UIStyle.TEXT)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	return h
+	v.add_child(h)
+	if sub != "":
+		var s := _body(sub, 15, UIStyle.MUTED)
+		v.add_child(s)
+	return v
 
-func _body(text: String, size := 20, color := INK) -> Label:
+## A rounded surface card; add content to the returned container's child.
+func _card_box(hi := false, pad := 16) -> PanelContainer:
+	var c := PanelContainer.new()
+	var st := UIStyle.box(UIStyle.SURFACE_HI if hi else UIStyle.SURFACE, 16,
+		Color(1, 1, 1, 0.07), 1, pad)
+	c.add_theme_stylebox_override("panel", st)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+## Small section label above a group of cards.
+func _eyebrow(text: String, color := UIStyle.GOLD) -> Label:
+	var l := UIStyle.label(text.to_upper(), 13, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	return l
+
+## A tinted chip with short text (DONE, ACTIVE, KO ...).
+func _chip(text: String, color: Color) -> PanelContainer:
+	var c := PanelContainer.new()
+	c.add_theme_stylebox_override("panel", UIStyle.chip(color))
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.add_child(UIStyle.label(text, 14, color))
+	return c
+
+func _body(text: String, size := 18, color := UIStyle.TEXT) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -350,54 +409,142 @@ func _body(text: String, size := 20, color := INK) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
-func _row(key: String, value: String) -> HBoxContainer:
+## A card row: muted key on the left, value on the right. The value label
+## is kept in the "value_label" meta; extra widgets go in "box".
+func _row(key: String, value: String) -> PanelContainer:
+	var card := _card_box(false, 14)
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var k := Label.new()
-	k.text = key
-	k.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	k.add_theme_font_size_override("font_size", 22)
-	k.add_theme_color_override("font_color", GOLD_DIM)
-	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_child(row)
+	var k := UIStyle.label(key, 15, UIStyle.MUTED)
+	k.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	k.custom_minimum_size = Vector2(130, 0)
+	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(k)
-	var v := Label.new()
-	v.text = value
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_theme_font_size_override("font_size", 22)
-	v.add_theme_color_override("font_color", INK)
+	var v := _body(value, 18, UIStyle.TEXT)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(v)
-	row.set_meta("value_label", v)
-	return row
+	card.set_meta("value_label", v)
+	card.set_meta("box", row)
+	return card
 
-func _big_button(text: String) -> Button:
+## Pill buttons: colour says what they do. Gold is the main action.
+func _big_button(text: String, color := Color(0.80, 0.62, 0.26)) -> Button:
 	var b := Button.new()
 	b.text = text
-	UIStyle.pill(b, UIStyle.GOLD.darkened(0.3), 22, 280, 56)
+	UIStyle.pill(b, color, 17, 200, 48)
 	return b
+
+func _ghost_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	UIStyle.ghost(b, 17, 140, 48)
+	return b
+
+## A settings toggle pill: green when on, quiet grey when off.
+func _set_toggle(b: Button, on: bool, text := "") -> void:
+	b.text = text if text != "" else ("ON" if on else "OFF")
+	UIStyle.pill(b, UIStyle.GREEN if on else UIStyle.GREY, 16, 120, 44)
+
+## A settings line: label and hint on the left, control on the right.
+func _setting_row(title: String, hint: String, ctrl: Control) -> PanelContainer:
+	var card := _card_box(false, 14)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	card.add_child(row)
+	var t := VBoxContainer.new()
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.add_theme_constant_override("separation", 2)
+	row.add_child(t)
+	t.add_child(_body(title, 18, UIStyle.TEXT))
+	if hint != "":
+		t.add_child(_body(hint, 15, UIStyle.MUTED))
+	ctrl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ctrl)
+	return card
 
 # ---------------------------------------------------------------- pages
 
 func _build_status_page() -> Control:
 	var v := _page()
-	v.add_child(_header("STATUS"))
+	v.add_child(_header("STATUS", "Your hero at a glance."))
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	var accents := {"HEALTH": Color(0.36, 0.84, 0.48), "MANA": UIStyle.BLUE, "ATTACK": UIStyle.AMBER,
+		"KILLS": UIStyle.RED, "DEATHS": UIStyle.GREY.lightened(0.4), "TIME PLAYED": UIStyle.GOLD}
 	for key in ["HEALTH", "MANA", "ATTACK", "KILLS", "DEATHS", "TIME PLAYED"]:
-		var row := _row(key, "—")
-		v.add_child(row)
-		_stat_values[key] = row.get_meta("value_label")
+		var tile := _card_box(false, 16)
+		tile.custom_minimum_size = Vector2(280, 0)
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 4)
+		tile.add_child(col)
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 8)
+		col.add_child(head)
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(8, 8)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.add_theme_stylebox_override("panel", UIStyle.box(accents[key], 4, Color(), 0, 0))
+		head.add_child(dot)
+		head.add_child(UIStyle.label(key, 15, UIStyle.MUTED))
+		var val := UIStyle.label("—", 28, UIStyle.TEXT)
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		col.add_child(val)
+		grid.add_child(tile)
+		_stat_values[key] = val
 	return v
 
 func _build_items_page() -> Control:
 	var v := _page()
-	v.add_child(_header("ITEMS"))
+	v.add_child(_header("ITEMS", "Tap an item to see what it does."))
 	_items_list = VBoxContainer.new()
-	_items_list.add_theme_constant_override("separation", 10)
+	_items_list.add_theme_constant_override("separation", 12)
 	_items_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_items_list)
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_signal("items_changed"):
 		player.items_changed.connect(_on_items_changed)
 	return v
+
+## Grid beside the detail card on a wide screen, above it on a phone.
+func _split(parent: Control) -> Array:
+	var box: BoxContainer = HBoxContainer.new() if _wide else VBoxContainer.new()
+	box.add_theme_constant_override("separation", 16)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(box)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 10)
+	flow.add_theme_constant_override("v_separation", 10)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(flow)
+	var detail := _card_box(true, 18)
+	if _wide:
+		detail.custom_minimum_size = Vector2(360, 0)
+		detail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	box.add_child(detail)
+	return [flow, detail]
+
+## The detail card's top: big badge, name and a subtitle.
+func _detail_head(parent: Control, letter: String, col: Color, title: String, sub: String,
+		title_col := UIStyle.TEXT) -> void:
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	parent.add_child(head)
+	head.add_child(UIStyle.badge(letter, col, 60.0))
+	var t := VBoxContainer.new()
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.alignment = BoxContainer.ALIGNMENT_CENTER
+	t.add_theme_constant_override("separation", 2)
+	head.add_child(t)
+	t.add_child(_body(title, 21, title_col))
+	if sub != "":
+		t.add_child(_body(sub, 15, UIStyle.MUTED))
 
 func _on_items_changed() -> void:
 	if _open and TABS[_tab_index] == "ITEMS":
@@ -430,98 +577,110 @@ func _refresh_items() -> void:
 	var player := get_tree().get_first_node_in_group("player")
 	var owned := _owned_items()
 	if owned.is_empty():
-		_items_list.add_child(_body("Your pack is empty.", 22))
-		_items_list.add_child(_body("Potions, reagents and charms you find on your travels will appear here.",
-			18, Color(1, 1, 1, 0.45)))
+		var empty := _card_box(false, 22)
+		var ev := VBoxContainer.new()
+		empty.add_child(ev)
+		ev.add_child(_body("Your pack is empty.", 20))
+		ev.add_child(_body("Potions, reagents and charms you find on your travels will appear here.",
+			15, UIStyle.MUTED))
+		_items_list.add_child(empty)
 		return
 	if _selected_item != "" and not owned.has(_selected_item):
 		_selected_item = ""
 	if _selected_item == "":
 		_selected_item = owned[0]
-	# Grid of item cells.
-	var grid := GridContainer.new()
-	grid.columns = 8
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	_items_list.add_child(grid)
+	var parts := _split(_items_list)
+	var flow: HFlowContainer = parts[0]
 	for id in owned:
-		grid.add_child(_item_cell(id, player.item_count(id), id == _selected_item,
+		flow.add_child(_item_cell(id, player.item_count(id), id == _selected_item,
 			id == String(player.get("accessory"))))
-	# Detail panel for the selected item.
+	# Detail card for the selected item.
 	var info := ItemDB.get_item(_selected_item)
-	var detail := HBoxContainer.new()
-	detail.add_theme_constant_override("separation", 14)
-	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_items_list.add_child(detail)
-	var text := VBoxContainer.new()
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	detail.add_child(text)
-	var title := "%s  x%d" % [ItemDB.item_name(_selected_item), player.item_count(_selected_item)]
-	if _selected_item == String(player.get("accessory")):
-		title += "   (worn)"
-	var tl := _body(title, 24, GOLD)
-	text.add_child(tl)
-	text.add_child(_body(String(info.get("desc", "")), 18))
+	var col: Color = info.get("color", Color(1, 1, 1))
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 12)
+	(parts[1] as Control).add_child(dv)
 	var kind := String(info.get("kind", ""))
+	var kind_name: String = {ItemDB.KIND_MATERIAL: "Crafting reagent", ItemDB.KIND_CONSUMABLE: "Consumable",
+		ItemDB.KIND_ACCESSORY: "Accessory"}.get(kind, "Item")
+	var worn := _selected_item == String(player.get("accessory"))
+	_detail_head(dv, String(info.get("glyph", "?")), col, ItemDB.item_name(_selected_item),
+		"%s  ·  x%d%s" % [kind_name, player.item_count(_selected_item), "  ·  worn" if worn else ""])
+	dv.add_child(_body(String(info.get("desc", "")), 17))
 	var hint := ""
 	match kind:
 		ItemDB.KIND_MATERIAL:
-			hint = "Crafting reagent. The blacksmith forges with it; merchants buy it for %dG." % int(info.get("sell", 0))
+			hint = "The blacksmith forges with it; merchants buy it for %d G." % int(info.get("sell", 0))
 		ItemDB.KIND_CONSUMABLE:
-			hint = "Sells for %dG." % int(info.get("sell", 0))
+			hint = "Sells for %d G." % int(info.get("sell", 0))
 			if _selected_item == "potion" and not DisplayServer.is_touchscreen_available():
 				hint = "Press Q in the field to drink one. " + hint
 		ItemDB.KIND_ACCESSORY:
-			hint = "Accessory: one worn at a time. Sells for %dG." % int(info.get("sell", 0))
-	text.add_child(_body(hint, 16, Color(1, 1, 1, 0.45)))
+			hint = "One worn at a time. Sells for %d G." % int(info.get("sell", 0))
+	dv.add_child(_body(hint, 15, UIStyle.MUTED))
 	if kind == ItemDB.KIND_CONSUMABLE:
-		var use_btn := _big_button("USE")
-		use_btn.custom_minimum_size = Vector2(130, 48)
+		var use_btn := _big_button("Use", UIStyle.GREEN)
+		use_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		use_btn.pressed.connect(_on_use_item.bind(_selected_item))
-		detail.add_child(use_btn)
+		dv.add_child(use_btn)
 	elif kind == ItemDB.KIND_ACCESSORY:
-		var worn := _selected_item == String(player.get("accessory"))
-		var eq_btn := _big_button("REMOVE" if worn else "WEAR")
-		eq_btn.custom_minimum_size = Vector2(130, 48)
+		var eq_btn: Button = _ghost_button("Remove") if worn else _big_button("Wear", UIStyle.BLUE)
+		eq_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		eq_btn.pressed.connect(_on_equip_accessory.bind("" if worn else _selected_item))
-		detail.add_child(eq_btn)
+		dv.add_child(eq_btn)
 
-## A square cell: tinted glyph with the count in the corner.
+## A rounded tile: tinted glyph with the count in a little chip.
 func _item_cell(id: String, count: int, selected: bool, worn: bool) -> Control:
 	var info := ItemDB.get_item(id)
 	var col: Color = info.get("color", Color(1, 1, 1))
-	var b := Button.new()
-	b.text = String(info.get("glyph", "?"))
-	b.custom_minimum_size = Vector2(64, 64)
-	b.focus_mode = Control.FOCUS_ALL
-	b.add_theme_font_size_override("font_size", 26)
-	b.add_theme_color_override("font_color", col.lightened(0.35))
-	b.add_theme_color_override("font_hover_color", col.lightened(0.5))
-	b.add_theme_color_override("font_pressed_color", col.lightened(0.5))
-	for state in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(col.r, col.g, col.b, 0.28 if state != "normal" else 0.18)
-		sb.set_border_width_all(2)
-		sb.border_color = GOLD if selected else Color(col.r, col.g, col.b, 0.6)
-		sb.set_corner_radius_all(8)
-		b.add_theme_stylebox_override(state, sb)
+	var b := _tile(String(info.get("glyph", "?")), col, selected, 26)
 	b.pressed.connect(_on_item_cell_pressed.bind(id))
-	var n := Label.new()
-	n.text = ("*" if worn else "") + str(count)
-	n.add_theme_font_size_override("font_size", 14)
-	n.add_theme_color_override("font_color", INK)
-	n.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	n.add_theme_constant_override("outline_size", 3)
-	n.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	n.offset_left = -30
-	n.offset_top = -22
-	n.offset_right = -4
-	n.offset_bottom = -2
-	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(n)
+	b.tooltip_text = ItemDB.item_name(id)
+	_tile_tag(b, ("* " if worn else "") + str(count))
 	return b
+
+## Shared look for item and weapon tiles.
+func _tile(glyph: String, col: Color, selected: bool, font := 26) -> Button:
+	var b := Button.new()
+	b.text = glyph
+	b.custom_minimum_size = Vector2(76, 76)
+	b.focus_mode = Control.FOCUS_ALL
+	b.add_theme_font_size_override("font_size", font)
+	b.add_theme_color_override("font_color", col.lightened(0.4))
+	b.add_theme_color_override("font_hover_color", col.lightened(0.6))
+	b.add_theme_color_override("font_pressed_color", col.lightened(0.6))
+	b.add_theme_color_override("font_focus_color", col.lightened(0.4))
+	var base := UIStyle.SURFACE.lerp(col, 0.16)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var bg := base if state == "normal" else UIStyle.SURFACE.lerp(col, 0.26)
+		var sb := UIStyle.box(bg, 18, UIStyle.GOLD if selected else Color(col.r, col.g, col.b, 0.35),
+			2 if selected else 1, 8)
+		if selected:
+			sb.shadow_color = Color(UIStyle.GOLD.r, UIStyle.GOLD.g, UIStyle.GOLD.b, 0.25)
+			sb.shadow_size = 8
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_stylebox_override("focus", UIStyle.focus_ring(18))
+	return b
+
+## Small count / level chip in a tile's corner.
+func _tile_tag(b: Button, text: String) -> void:
+	var tag := PanelContainer.new()
+	var ts := UIStyle.box(Color(0, 0, 0, 0.55), 8, Color(), 0, 0)
+	ts.content_margin_left = 6
+	ts.content_margin_right = 6
+	ts.content_margin_top = 1
+	ts.content_margin_bottom = 1
+	tag.add_theme_stylebox_override("panel", ts)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tag.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	tag.offset_right = -5
+	tag.offset_bottom = -5
+	tag.offset_left = -5
+	tag.offset_top = -5
+	tag.add_child(UIStyle.label(text, 12, UIStyle.TEXT))
+	b.add_child(tag)
 
 func _on_item_cell_pressed(id: String) -> void:
 	_selected_item = id
@@ -545,34 +704,33 @@ func _on_equip_accessory(id: String) -> void:
 
 func _build_equip_page() -> Control:
 	var v := _page()
-	v.add_child(_header("EQUIPMENT"))
-	# Weapon (dynamic).
-	var weapon_row := _row("WEAPON", _weapon_text())
+	v.add_child(_header("EQUIPMENT", "What you are wearing and wielding."))
+	var weapon_row := _row("Weapon", _weapon_text())
 	weapon_row.name = "WeaponRow"
 	var wicon := TextureRect.new()
 	wicon.name = "WeaponIcon"
 	wicon.texture = _weapon_icon_texture()
-	wicon.custom_minimum_size = Vector2(40, 40)
+	wicon.custom_minimum_size = Vector2(36, 36)
 	wicon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	wicon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	wicon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weapon_row.add_child(wicon)
-	weapon_row.move_child(wicon, 1)
+	var wbox: HBoxContainer = weapon_row.get_meta("box")
+	wbox.add_child(wicon)
+	wbox.move_child(wicon, 1)
+	weapon_row.set_meta("icon", wicon)
 	v.add_child(weapon_row)
-	# Cape and hood (dynamic — updates when equipment changes).
-	var cape_row := _row("CAPE", _cape_text())
+	var cape_row := _row("Cape", _cape_text())
 	cape_row.name = "CapeRow"
 	v.add_child(cape_row)
-	var hood_row := _row("HOOD", _hood_text())
+	var hood_row := _row("Hood", _hood_text())
 	hood_row.name = "HoodRow"
 	v.add_child(hood_row)
-	var acc_row := _row("ACCESSORY", _accessory_text())
+	var acc_row := _row("Accessory", _accessory_text())
 	acc_row.name = "AccessoryRow"
 	v.add_child(acc_row)
-	v.add_child(_row("BODY", "Traveler's Garb"))
-	v.add_child(_spacer(8))
-	v.add_child(_body("Change weapons on the ARMS tab. Foes drop weapons; elites and guardians drop the rare ones. The blacksmith sells plain blades, reforges good ones and forges charms. Capes and hoods at the market.", 18, Color(1, 1, 1, 0.45)))
-	# Refresh when equipment changes.
+	v.add_child(_row("Body", "Traveler's Garb"))
+	v.add_child(_spacer(4))
+	v.add_child(_body("Change weapons on the Arms tab. Foes drop weapons; elites and guardians drop the rare ones. The blacksmith sells plain blades, reforges good ones and forges charms. Capes and hoods at the market.", 15, UIStyle.MUTED))
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_signal("equipment_changed"):
 		player.equipment_changed.connect(_refresh_equip_page)
@@ -622,20 +780,14 @@ func _accessory_text() -> String:
 	return "%s (%s)" % [ItemDB.item_name(id), String(ItemDB.get_item(id).get("desc", ""))]
 
 func _refresh_equip_page() -> void:
-	# Find and update the equipment rows if the equip page exists.
-	var acc_row := find_child("AccessoryRow", true, false)
-	if acc_row != null and acc_row.get_child_count() >= 2:
-		(acc_row.get_child(1) as Label).text = _accessory_text()
+	for pair in [["AccessoryRow", _accessory_text()], ["WeaponRow", _weapon_text()],
+			["CapeRow", _cape_text()], ["HoodRow", _hood_text()]]:
+		var row := find_child(String(pair[0]), true, false)
+		if row != null and row.has_meta("value_label"):
+			(row.get_meta("value_label") as Label).text = String(pair[1])
 	var weapon_row := find_child("WeaponRow", true, false)
-	var cape_row := find_child("CapeRow", true, false)
-	var hood_row := find_child("HoodRow", true, false)
-	if weapon_row != null and weapon_row.get_child_count() >= 3:
-		(weapon_row.get_child(1) as TextureRect).texture = _weapon_icon_texture()
-		(weapon_row.get_child(2) as Label).text = _weapon_text()
-	if cape_row != null and cape_row.get_child_count() >= 2:
-		(cape_row.get_child(1) as Label).text = _cape_text()
-	if hood_row != null and hood_row.get_child_count() >= 2:
-		(hood_row.get_child(1) as Label).text = _hood_text()
+	if weapon_row != null and weapon_row.has_meta("icon"):
+		(weapon_row.get_meta("icon") as TextureRect).texture = _weapon_icon_texture()
 
 # ---------------------------------------------------------------- arms
 
@@ -643,9 +795,9 @@ const TYPE_GLYPH := {"daggers": "D", "sword": "S", "greatsword": "G", "greataxe"
 
 func _build_arms_page() -> Control:
 	var v := _page()
-	v.add_child(_header("ARMS"))
+	v.add_child(_header("ARMS", "Your weapon bag. Best first."))
 	_arms_list = VBoxContainer.new()
-	_arms_list.add_theme_constant_override("separation", 10)
+	_arms_list.add_theme_constant_override("separation", 12)
 	_arms_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_arms_list)
 	var player := get_tree().get_first_node_in_group("player")
@@ -665,92 +817,63 @@ func _refresh_arms() -> void:
 	var held: Dictionary = player.equipped_weapon()
 	if _selected_weapon == 0 or player.find_weapon(_selected_weapon).is_empty():
 		_selected_weapon = int(held.get("uid", 0))
-	_arms_list.add_child(_body("%d / %d weapons   ·   in hand: %s" % [bag.size(), int(player.WEAPON_BAG),
-		String(held.get("name", "—"))], 18, GOLD_DIM))
+	var info_row := HBoxContainer.new()
+	info_row.add_theme_constant_override("separation", 8)
+	_arms_list.add_child(info_row)
+	info_row.add_child(_chip("%d / %d" % [bag.size(), int(player.WEAPON_BAG)], UIStyle.MUTED))
+	var in_hand := _body("In hand: %s" % String(held.get("name", "—")), 15, UIStyle.MUTED)
+	in_hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	in_hand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info_row.add_child(in_hand)
 	# Best first: rarity, then attack.
 	var sorted := bag.duplicate()
 	sorted.sort_custom(func(a, b):
 		if int(a["rarity"]) != int(b["rarity"]):
 			return int(a["rarity"]) > int(b["rarity"])
 		return WeaponDB.weapon_atk(a) > WeaponDB.weapon_atk(b))
-	var grid := GridContainer.new()
-	grid.columns = 12
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	_arms_list.add_child(grid)
+	var parts := _split(_arms_list)
+	var flow: HFlowContainer = parts[0]
 	for w in sorted:
-		grid.add_child(_weapon_cell(w, int(w["uid"]) == _selected_weapon, int(w["uid"]) == int(held.get("uid", -1))))
+		flow.add_child(_weapon_cell(w, int(w["uid"]) == _selected_weapon, int(w["uid"]) == int(held.get("uid", -1))))
 	var sel: Dictionary = player.find_weapon(_selected_weapon)
 	if sel.is_empty():
+		(parts[1] as Control).visible = false
 		return
-	var detail := HBoxContainer.new()
-	detail.add_theme_constant_override("separation", 14)
-	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_arms_list.add_child(detail)
-	var text := VBoxContainer.new()
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	detail.add_child(text)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 10)
+	(parts[1] as Control).add_child(dv)
 	var rinfo := WeaponDB.rarity_info(int(sel["rarity"]))
 	var is_held := int(sel["uid"]) == int(held.get("uid", -1))
-	text.add_child(_body("%s%s" % [String(sel["name"]), "   (in hand)" if is_held else ""], 24, rinfo["color"]))
-	text.add_child(_body("%s %s" % [String(rinfo["name"]), String(WeaponDB.type_info(String(sel["type"]))["name"])], 16, GOLD_DIM))
+	_detail_head(dv, String(TYPE_GLYPH.get(String(sel["type"]), "?")), rinfo["color"], String(sel["name"]),
+		"%s %s%s" % [String(rinfo["name"]), String(WeaponDB.type_info(String(sel["type"]))["name"]),
+		"  ·  in hand" if is_held else ""], (rinfo["color"] as Color).lightened(0.3))
 	for line in WeaponDB.describe(sel):
-		text.add_child(_body(String(line), 16))
+		dv.add_child(_body(String(line), 15))
 	if not is_held:
 		var diff := WeaponDB.weapon_atk(sel) - WeaponDB.weapon_atk(held)
-		var col := Color(0.45, 1.0, 0.5) if diff >= 0.0 else Color(1.0, 0.45, 0.4)
-		text.add_child(_body("%+d ATK compared with what you hold" % int(round(diff)), 16, col))
-	var buttons := VBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
-	detail.add_child(buttons)
-	if not is_held:
-		var eq := _big_button("EQUIP")
-		eq.custom_minimum_size = Vector2(150, 48)
+		var col := UIStyle.GREEN if diff >= 0.0 else UIStyle.RED
+		dv.add_child(_chip("%+d ATK vs. what you hold" % int(round(diff)), col.lightened(0.2)))
+		var eq := _big_button("Equip", UIStyle.GREEN)
+		eq.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		eq.pressed.connect(_on_equip_weapon.bind(int(sel["uid"])))
-		buttons.add_child(eq)
+		dv.add_child(eq)
 		var armed := _scrap_armed == int(sel["uid"])
-		var sc := _big_button(("SURE? +%d G" if armed else "SCRAP +%d G") % WeaponDB.scrap_value(sel))
-		sc.custom_minimum_size = Vector2(150, 48)
-		sc.add_theme_font_size_override("font_size", 18)
+		var sc: Button = _big_button("Sure? +%d G" % WeaponDB.scrap_value(sel), UIStyle.RED) if armed \
+			else _ghost_button("Scrap  +%d G" % WeaponDB.scrap_value(sel))
+		sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sc.pressed.connect(_on_scrap_weapon.bind(int(sel["uid"])))
-		buttons.add_child(sc)
+		dv.add_child(sc)
 
 func _weapon_cell(w: Dictionary, selected: bool, held: bool) -> Control:
 	var col := WeaponDB.rarity_color(int(w["rarity"]))
-	var b := Button.new()
-	b.text = String(TYPE_GLYPH.get(String(w["type"]), "?"))
-	b.custom_minimum_size = Vector2(58, 58)
-	b.focus_mode = Control.FOCUS_ALL
-	b.add_theme_font_size_override("font_size", 24)
-	b.add_theme_color_override("font_color", col.lightened(0.3))
-	b.add_theme_color_override("font_hover_color", col.lightened(0.5))
-	for state in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(col.r, col.g, col.b, 0.3 if state != "normal" else 0.16)
-		sb.set_border_width_all(3 if selected else 2)
-		sb.border_color = GOLD if selected else Color(col.r, col.g, col.b, 0.75)
-		sb.set_corner_radius_all(8)
-		b.add_theme_stylebox_override(state, sb)
+	var b := _tile(String(TYPE_GLYPH.get(String(w["type"]), "?")), col, selected, 24)
+	b.tooltip_text = String(w["name"])
 	b.pressed.connect(func():
 		_selected_weapon = int(w["uid"])
 		_scrap_armed = 0
 		AudioMan.play("click", 1.1, -6.0)
 		_refresh_arms())
-	var n := Label.new()
-	n.text = ("*" if held else "") + str(int(w["ilvl"]))
-	n.add_theme_font_size_override("font_size", 13)
-	n.add_theme_color_override("font_color", INK)
-	n.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	n.add_theme_constant_override("outline_size", 3)
-	n.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	n.offset_left = -30
-	n.offset_top = -20
-	n.offset_right = -4
-	n.offset_bottom = -2
-	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(n)
+	_tile_tag(b, ("* " if held else "") + "Lv" + str(int(w["ilvl"])))
 	return b
 
 func _on_equip_weapon(uid: int) -> void:
@@ -781,20 +904,33 @@ func _on_camera_toggle() -> void:
 	if rig != null and rig.has_method("cycle_zoom"):
 		rig.cycle_zoom()
 		AudioMan.play("click")
-		_camera_btn.text = "CAMERA: %s" % String(rig.zoom_name())
+		_camera_btn.text = String(rig.zoom_name()).capitalize()
 
 
 func _build_skills_page() -> Control:
 	var v := _page()
-	v.add_child(_header("SKILLS"))
+	v.add_child(_header("SKILLS", "One point every level-up."))
 	_skills_list = VBoxContainer.new()
-	_skills_list.add_theme_constant_override("separation", 8)
+	_skills_list.add_theme_constant_override("separation", 10)
 	_skills_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_skills_list)
 	return v
 
-## Rebuild the skill list: points available, one row per skill with rank
-## pips and a LEARN button.
+## Rank dots: filled for learned ranks.
+func _pips(rank: int, maxr: int, col: Color) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 5)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in maxr:
+		var d := Panel.new()
+		d.custom_minimum_size = Vector2(10, 10)
+		d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var on := i < rank
+		d.add_theme_stylebox_override("panel", UIStyle.box(col if on else Color(1, 1, 1, 0.0), 5,
+			col if on else Color(1, 1, 1, 0.3), 0 if on else 1, 0))
+		h.add_child(d)
+	return h
+
 func _refresh_skills_page() -> void:
 	if _skills_list == null:
 		return
@@ -804,40 +940,42 @@ func _refresh_skills_page() -> void:
 	if player == null:
 		return
 	var points := int(player.get("skill_points"))
-	_skills_list.add_child(_body("Skill points: %d   (one per level-up)" % points, 20,
-		GOLD if points > 0 else GOLD_DIM))
+	var top := HBoxContainer.new()
+	top.add_child(_chip("%d point%s to spend" % [points, "" if points == 1 else "s"],
+		UIStyle.GOLD if points > 0 else UIStyle.MUTED))
+	_skills_list.add_child(top)
 	for id in Skills.ids():
 		var info := Skills.get_skill(id)
 		var rank: int = player.skill_rank(id)
 		var maxr := Skills.max_rank(id)
+		var card := _card_box(false, 14)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var name_label := _body(String(info["name"]), 22, GOLD if rank > 0 else INK)
-		name_label.custom_minimum_size = Vector2(170, 0)
-		row.add_child(name_label)
-		var pips := ""
-		for i in maxr:
-			pips += "●" if i < rank else "○"
-		var pip_label := _body(pips, 22, GOLD if rank > 0 else Color(1, 1, 1, 0.35))
-		pip_label.custom_minimum_size = Vector2(70, 0)
-		row.add_child(pip_label)
-		var desc := _body(String(info["desc"]), 18, Color(1, 1, 1, 0.75))
-		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(desc)
-		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(120, 44)
-		btn.focus_mode = Control.FOCUS_ALL
-		btn.add_theme_font_size_override("font_size", 20)
+		row.add_theme_constant_override("separation", 14)
+		card.add_child(row)
+		var t := VBoxContainer.new()
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.add_theme_constant_override("separation", 4)
+		row.add_child(t)
+		var name_row := HBoxContainer.new()
+		name_row.add_theme_constant_override("separation", 12)
+		t.add_child(name_row)
+		var sk_name := _body(String(info["name"]), 18, UIStyle.GOLD if rank > 0 else UIStyle.TEXT)
+		sk_name.autowrap_mode = TextServer.AUTOWRAP_OFF
+		name_row.add_child(sk_name)
+		name_row.add_child(_pips(rank, maxr, UIStyle.GOLD))
+		t.add_child(_body(String(info["desc"]), 15, UIStyle.MUTED))
+		var btn: Button
 		if rank >= maxr:
-			btn.text = "MAXED"
+			btn = _big_button("Maxed", UIStyle.GREY)
 			btn.disabled = true
 		else:
-			btn.text = "LEARN"
+			btn = _big_button("Learn", UIStyle.BLUE)
 			btn.disabled = points <= 0
 			btn.pressed.connect(_on_learn_skill.bind(id))
+		btn.custom_minimum_size = Vector2(120, 44)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(btn)
-		_skills_list.add_child(row)
+		_skills_list.add_child(card)
 
 func _on_learn_skill(id: String) -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -851,13 +989,12 @@ func _on_learn_skill(id: String) -> void:
 
 func _build_magic_page() -> Control:
 	var v := _page()
-	v.add_child(_header("MAGIC"))
+	v.add_child(_header("MAGIC", "Pick the spell your spark button casts."))
 	_magic_list = VBoxContainer.new()
 	_magic_list.add_theme_constant_override("separation", 10)
 	v.add_child(_magic_list)
 	return v
 
-## Rebuild the spell list (called on tab select and after level-ups).
 func _refresh_magic_page() -> void:
 	if _magic_list == null:
 		return
@@ -870,38 +1007,34 @@ func _refresh_magic_page() -> void:
 		var info := Spells.get_info(spell_id)
 		var unlock := int(info["unlock_level"])
 		var unlocked := bool(player.call("is_spell_unlocked", spell_id)) if player != null else plevel >= unlock
+		var card := _card_box(selected == spell_id, 14)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		var name_label := _body(String(info["name"]), 24, GOLD)
-		name_label.custom_minimum_size = Vector2(180, 0)
-		row.add_child(name_label)
+		row.add_theme_constant_override("separation", 14)
+		card.add_child(row)
+		row.add_child(UIStyle.badge(String(info["name"]).left(1), UIStyle.BLUE if unlocked else UIStyle.GREY, 44.0))
+		var t := VBoxContainer.new()
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.add_theme_constant_override("separation", 2)
+		row.add_child(t)
+		t.add_child(_body(String(info["name"]), 18, UIStyle.TEXT if unlocked else UIStyle.MUTED))
 		if not unlocked:
-			var hint := String(info.get("unlock_hint", "Unlocks at Lv %d" % unlock))
+			var hint := String(info.get("unlock_hint", ""))
 			if hint == "":
 				hint = "Unlocks at Lv %d" % unlock
-			var lock_label := _body(hint, 20, Color(1, 1, 1, 0.4))
-			lock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(lock_label)
+			t.add_child(_body(hint, 15, UIStyle.MUTED))
+			row.add_child(_chip("Locked", UIStyle.MUTED))
 		else:
-			var desc := _body("%s  (%d MP)" % [String(info["desc"]), int(info["mp"])], 20)
-			desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			row.add_child(desc)
-			var btn := Button.new()
+			t.add_child(_body("%s  ·  %d MP" % [String(info["desc"]), int(info["mp"])], 15, UIStyle.MUTED))
 			if selected == spell_id:
-				btn.text = "ACTIVE"
-				btn.disabled = true
+				row.add_child(_chip("Active", UIStyle.GREEN))
 			else:
-				btn.text = "SELECT"
+				var btn := _big_button("Select", UIStyle.BLUE)
+				btn.custom_minimum_size = Vector2(120, 44)
+				btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				btn.pressed.connect(_on_select_spell.bind(spell_id))
-			btn.custom_minimum_size = Vector2(140, 48)
-			btn.add_theme_font_size_override("font_size", 22)
-			row.add_child(btn)
-		_magic_list.add_child(row)
-	# Hint about casting.
-	var hint := _body("Tap SELECT, then use the spark button (or C key) to cast.",
-		18, Color(1, 1, 1, 0.45))
-	_magic_list.add_child(hint)
+				row.add_child(btn)
+		_magic_list.add_child(card)
+	_magic_list.add_child(_body("Select a spell, then use the spark button (or C key) to cast.", 15, UIStyle.MUTED))
 
 func _on_select_spell(spell_id: String) -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -912,14 +1045,13 @@ func _on_select_spell(spell_id: String) -> void:
 
 func _build_quest_page() -> Control:
 	var v := _page()
-	v.add_child(_header("QUESTS"))
+	v.add_child(_header("QUESTS", "Where your story stands."))
 	_quest_list = VBoxContainer.new()
 	_quest_list.add_theme_constant_override("separation", 10)
 	_quest_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_quest_list)
 	return v
 
-## Rebuild the quest list (called on tab select and when quests change).
 func _refresh_quest_page() -> void:
 	if _quest_list == null:
 		return
@@ -927,7 +1059,7 @@ func _refresh_quest_page() -> void:
 		child.queue_free()
 	var any := false
 	# Active quests: main story first, then side quests.
-	for section in [["MAIN QUEST", true], ["SIDE QUESTS", false]]:
+	for section in [["Main quest", true, UIStyle.GOLD], ["Side quests", false, UIStyle.BLUE]]:
 		var shown_header := false
 		for qid in QuestDB.quest_ids():
 			if QuestMan.get_state(qid) != QuestDB.State.ACTIVE:
@@ -936,111 +1068,137 @@ func _refresh_quest_page() -> void:
 			if bool(q.get("main", false)) != section[1]:
 				continue
 			if not shown_header:
-				_quest_list.add_child(_body(String(section[0]), 20, Color(1.0, 0.78, 0.42, 0.9)))
+				_quest_list.add_child(_eyebrow(String(section[0]), section[2]))
 				shown_header = true
 			any = true
-			_quest_list.add_child(_body(String(q["title"]), 24, GOLD))
-			_quest_list.add_child(_body(QuestMan.objective_text(qid), 20))
-			_quest_list.add_child(_body("Reward: %dG, %d XP — return to %s" % [
-				int(q["reward_gold"]), int(q["reward_xp"]), String(q["giver"])] ,
-				18, Color(1, 1, 1, 0.45)))
+			var card := _card_box(bool(section[1]), 16)
+			var cv := VBoxContainer.new()
+			cv.add_theme_constant_override("separation", 4)
+			card.add_child(cv)
+			cv.add_child(_body(String(q["title"]), 19, UIStyle.TEXT))
+			cv.add_child(_body(QuestMan.objective_text(qid), 16, (section[2] as Color).lightened(0.2)))
+			cv.add_child(_body("Reward: %d G, %d XP  ·  return to %s" % [
+				int(q["reward_gold"]), int(q["reward_xp"]), String(q["giver"])], 15, UIStyle.MUTED))
+			_quest_list.add_child(card)
 	# Available quests.
+	var shown_avail := false
 	for qid in QuestDB.quest_ids():
 		if QuestMan.get_state(qid) != QuestDB.State.AVAILABLE:
 			continue
+		if not shown_avail:
+			_quest_list.add_child(_eyebrow("Available", UIStyle.AMBER))
+			shown_avail = true
 		any = true
 		var q := QuestDB.get_quest(qid)
+		var card := _card_box(false, 14)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var name_label := _body(String(q["title"]), 22, GOLD)
-		name_label.custom_minimum_size = Vector2(220, 0)
-		row.add_child(name_label)
-		var giver_label := _body("Talk to %s" % String(q["giver"]), 20,
-			Color(1.0, 0.85, 0.35, 0.8))
-		giver_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(giver_label)
-		_quest_list.add_child(row)
+		card.add_child(row)
+		var nl := _body(String(q["title"]), 17, UIStyle.TEXT)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nl)
+		row.add_child(_chip("Talk to %s" % String(q["giver"]), UIStyle.AMBER))
+		_quest_list.add_child(card)
 	# Completed quests.
+	var shown_done := false
 	for qid in QuestDB.quest_ids():
 		var st := QuestMan.get_state(qid)
 		if st != QuestDB.State.COMPLETE and st != QuestDB.State.TURNED_IN:
 			continue
+		if not shown_done:
+			_quest_list.add_child(_eyebrow("Completed", UIStyle.GREEN))
+			shown_done = true
 		any = true
 		var q := QuestDB.get_quest(qid)
-		var done_text := "DONE"
-		var done_color := Color(0.5, 0.9, 0.5, 0.7)
+		var card := _card_box(false, 12)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		card.add_child(row)
+		var nl := _body(String(q["title"]), 16, UIStyle.MUTED if st == QuestDB.State.TURNED_IN else UIStyle.TEXT)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nl)
 		if st == QuestDB.State.COMPLETE:
-			done_text = "Return to %s!" % String(q["giver"])
-			done_color = Color(1.0, 0.85, 0.35)
-		_quest_list.add_child(_body("%s — %s" % [String(q["title"]), done_text],
-			20, done_color))
+			row.add_child(_chip("Return to %s" % String(q["giver"]), UIStyle.GOLD))
+		else:
+			row.add_child(_chip("Done", UIStyle.GREEN))
+		_quest_list.add_child(card)
 	if not any:
-		_quest_list.add_child(_body("No quests yet.", 22))
-		_quest_list.add_child(_body("Talk to villagers — look for the golden !",
-			18, Color(1, 1, 1, 0.45)))
+		var card := _card_box(false, 22)
+		var cv := VBoxContainer.new()
+		card.add_child(cv)
+		cv.add_child(_body("No quests yet.", 20))
+		cv.add_child(_body("Talk to villagers. Look for the golden !", 15, UIStyle.MUTED))
+		_quest_list.add_child(card)
 
 func _build_party_page() -> Control:
 	var v := _page()
-	v.add_child(_header("PARTY"))
+	v.add_child(_header("PARTY", "Companions travelling with you."))
 	_party_list = VBoxContainer.new()
-	_party_list.add_theme_constant_override("separation", 8)
+	_party_list.add_theme_constant_override("separation", 10)
 	v.add_child(_party_list)
 	return v
 
 func _build_save_page() -> Control:
 	var v := _page()
-	v.add_child(_header("SAVE"))
-	v.add_child(_body("Record your journey and continue it later. The game also saves itself after quests and level-ups.", 20))
-	var b := _big_button("SAVE GAME")
+	v.add_child(_header("SAVE", "The game also saves itself after quests and level-ups."))
+	var main := _card_box(true, 18)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 12)
+	main.add_child(mv)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	mv.add_child(top)
+	_save_status = _body("", 16, UIStyle.MUTED)
+	_save_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_save_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(_save_status)
+	var b := _big_button("Save game", UIStyle.GREEN)
 	b.pressed.connect(_on_save_pressed)
-	var center := CenterContainer.new()
-	center.add_child(b)
-	v.add_child(center)
+	top.add_child(b)
+	v.add_child(main)
+	v.add_child(_eyebrow("Slots", UIStyle.MUTED))
 	var slots := HFlowContainer.new()
 	slots.add_theme_constant_override("h_separation", 10)
 	slots.add_theme_constant_override("v_separation", 10)
-	slots.alignment = FlowContainer.ALIGNMENT_CENTER
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_slot_btns.clear()
 	for i in range(1, SaveGame.SLOTS + 1):
-		var sb := _big_button("SLOT %d" % i)
-		# Wide enough for "OVERWRITE SLOT 1?" so the row never jumps.
-		sb.custom_minimum_size = Vector2(250, 44)
+		var sb := _ghost_button("Slot %d" % i)
+		# Wide enough for "Overwrite slot 1?" so the row never jumps.
+		sb.custom_minimum_size = Vector2(230, 48)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sb.pressed.connect(_on_save_slot_pressed.bind(i))
 		slots.add_child(sb)
 		_slot_btns.append(sb)
 	v.add_child(slots)
-	_slot_note = _body("", 16, Color(1, 1, 1, 0.45))
+	_slot_note = _body("", 15, UIStyle.MUTED)
 	v.add_child(_slot_note)
-	_save_status = _body("", 18, GOLD_DIM)
-	v.add_child(_save_status)
-	v.add_child(_spacer(12))
-	_quit_btn = _big_button("QUIT TO TITLE")
+	v.add_child(_spacer(6))
+	_quit_btn = _ghost_button("Quit to title")
 	_quit_btn.pressed.connect(_on_quit_pressed)
-	var center2 := CenterContainer.new()
-	center2.add_child(_quit_btn)
-	v.add_child(center2)
-	v.add_child(_body("Unsaved progress is lost when you quit.", 16, Color(1, 1, 1, 0.45)))
+	v.add_child(_setting_row("Quit to title", "Unsaved progress is lost when you quit.", _quit_btn))
 	return v
 
 func _build_config_page() -> Control:
 	var v := _page()
-	v.add_child(_header("SETTINGS"))
-	_music_btn = _big_button("MUSIC: ON")
+	v.add_child(_header("SETTINGS", "Sound, camera and your save."))
+	_music_btn = Button.new()
 	_music_btn.pressed.connect(_on_music_toggle)
-	v.add_child(_music_btn)
-	_sfx_btn = _big_button("SFX: ON")
+	v.add_child(_setting_row("Music", "Background music for each region.", _music_btn))
+	_sfx_btn = Button.new()
 	_sfx_btn.pressed.connect(_on_sfx_toggle)
-	v.add_child(_sfx_btn)
-	_camera_btn = _big_button("CAMERA: NORMAL")
+	v.add_child(_setting_row("Sound effects", "Swings, steps, spells and menus.", _sfx_btn))
+	_camera_btn = _ghost_button("Normal")
+	_camera_btn.custom_minimum_size = Vector2(120, 44)
 	_camera_btn.pressed.connect(_on_camera_toggle)
-	v.add_child(_camera_btn)
-	v.add_child(_body("Z, the mouse wheel or D-pad down change it in the field too.", 16, Color(1, 1, 1, 0.45)))
-	v.add_child(_spacer(12))
-	_erase_btn = _big_button("ERASE CURRENT SLOT")
+	v.add_child(_setting_row("Camera distance", "Z, the mouse wheel or D-pad down change it in the field too.", _camera_btn))
+	_set_toggle(_music_btn, true)
+	_set_toggle(_sfx_btn, true)
+	v.add_child(_spacer(6))
+	_erase_btn = _ghost_button("Erase")
+	_erase_btn.add_theme_color_override("font_color", UIStyle.RED.lightened(0.2))
 	_erase_btn.pressed.connect(_on_erase_pressed)
-	v.add_child(_erase_btn)
+	v.add_child(_setting_row("Erase current slot", "Deletes this save and returns to the title.", _erase_btn))
 	return v
 
 # ---------------------------------------------------------------- behavior
@@ -1060,6 +1218,15 @@ func _select_tab(i: int) -> void:
 		_refresh_quest_page()
 	if TABS[i] == "ARMS":
 		_refresh_arms()
+	if TABS[i] == "ITEMS":
+		_refresh_items()
+	# Focus follows the chosen tab, so its ring never sits on another one.
+	if _open and _tab_btns[i].is_visible_in_tree():
+		_tab_btns[i].grab_focus()
+	# A quick fade so switching pages feels smooth.
+	var page := _pages[i]
+	page.modulate.a = 0.0
+	create_tween().tween_property(page, "modulate:a", 1.0, 0.14)
 
 func _refresh() -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -1082,10 +1249,11 @@ func _refresh() -> void:
 	var kills := _total_kills()
 
 	_side_level.text = "Lv %d" % lvl
-	_side_hp_label.text = "HP %d / %d" % [int(hp), int(max_hp)]
+	_side_hp_label.text = "%d / %d" % [int(hp), int(max_hp)]
 	_side_hp_fill.anchor_right = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
-	_side_xp_label.text = "XP %d / %d" % [xp, xp_next]
+	_side_xp_label.text = "%d / %d" % [xp, xp_next]
 	_side_xp_fill.anchor_right = clampf(float(xp) / float(maxi(xp_next, 1)), 0.0, 1.0)
+	_gold_label.text = "%d G" % int(player.get("gold"))
 
 	_stat_values["HEALTH"].text = "%d / %d" % [int(hp), int(max_hp)]
 	_stat_values["MANA"].text = "%d / %d" % [int(mp), int(max_mp)]
@@ -1094,99 +1262,116 @@ func _refresh() -> void:
 	_stat_values["DEATHS"].text = "%d" % deaths
 	_stat_values["TIME PLAYED"].text = _fmt_time(play_time)
 
+	_refresh_party(lvl, hp, max_hp)
+
+	var last := SaveGame.last_saved()
+	_save_status.text = "Playing on slot %d  ·  %s" % [SaveGame.current_slot,
+		("last saved %s" % last.replace("T", " ")) if last != "" else "no save yet"]
+	_set_toggle(_music_btn, AudioMan.music_enabled)
+	_set_toggle(_sfx_btn, AudioMan.sfx_enabled)
+	var cam_rig := get_tree().get_first_node_in_group("camera_rig")
+	if cam_rig != null and cam_rig.has_method("zoom_name"):
+		_camera_btn.text = String(cam_rig.zoom_name()).capitalize()
+	_erase_armed = false
+	_erase_btn.text = "Erase"
+	_quit_armed = false
+	_quit_btn.text = "Quit to title"
+	_slot_armed = 0
+	_refresh_slot_buttons()
+	_refresh_items()
+
+## One card per party member: badge, name, health and their orders.
+func _refresh_party(lvl: int, hp: float, max_hp: float) -> void:
 	for c in _party_list.get_children():
 		c.queue_free()
-	var row := _row("Shadow Ninja", "Lv %d  ·  HP %d/%d" % [lvl, int(hp), int(max_hp)])
-	_party_list.add_child(row)
-	# Recruited companions.
+	_party_list.add_child(_member_card("S", UIStyle.GOLD, "Shadow Ninja", "Leader  ·  Lv %d" % lvl,
+		_chip("HP %d/%d" % [int(hp), int(max_hp)], Color(0.45, 0.88, 0.55))))
 	for cid in PartyMan.recruited:
 		var cinfo := PartyMan.get_info(cid)
 		var cname := String(cinfo.get("name", cid))
-		var ctitle := String(cinfo.get("title", ""))
-		var label := cname
-		if ctitle != "":
-			label += " (%s)" % ctitle
-		var hp_text := ""
+		var sub := String(cinfo.get("title", ""))
+		var gear_lv := PartyMan.gear_level(cid)
+		if gear_lv > 0:
+			sub += ("  ·  " if sub != "" else "") + "gear +%d" % gear_lv
 		var node: Node = null
 		for n in get_tree().get_nodes_in_group("companions"):
 			if String(n.get("companion_id")) == cid:
 				node = n
 				break
+		var status: Control
 		if node != null:
-			var chp: float = node.get("hp")
-			var cmax: float = node.get("max_hp")
 			if bool(node.get("knocked_out")):
-				hp_text = "KO"
+				status = _chip("KO", UIStyle.RED)
 			else:
-				hp_text = "HP %d/%d" % [int(chp), int(cmax)]
-		elif not PartyMan.is_active(cid):
-			hp_text = "Away"
-		var gear_lv := PartyMan.gear_level(cid)
-		if gear_lv > 0:
-			label += "  ·  gear +%d" % gear_lv
-		var crow := _row(label, hp_text)
-		_party_list.add_child(crow)
+				status = _chip("HP %d/%d" % [int(node.get("hp")), int(node.get("max_hp"))], Color(0.45, 0.88, 0.55))
+		else:
+			status = _chip("Away" if not PartyMan.is_active(cid) else "—", UIStyle.MUTED)
+		var card := _member_card(cname.left(1), UIStyle.BLUE, cname, sub, status)
+		var cv: VBoxContainer = card.get_meta("col")
+		var cmds := HFlowContainer.new()
+		cmds.add_theme_constant_override("h_separation", 8)
+		cmds.add_theme_constant_override("v_separation", 8)
+		cv.add_child(cmds)
 		if PartyMan.is_active(cid):
-			var cmds := HBoxContainer.new()
-			cmds.add_theme_constant_override("separation", 8)
-			cmds.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var cur := PartyMan.get_stance(cid)
 			for st in PartyMan.STANCES:
-				var b := _big_button(String(st).to_upper())
-				b.custom_minimum_size = Vector2(120, 44)
-				b.disabled = st == cur
+				var b: Button = _big_button(String(st).capitalize(), UIStyle.BLUE) if st == cur \
+					else _ghost_button(String(st).capitalize())
+				b.custom_minimum_size = Vector2(110, 42)
 				b.pressed.connect(_on_set_stance.bind(cid, String(st)))
 				cmds.add_child(b)
-			var dis := _big_button("DISMISS")
-			dis.custom_minimum_size = Vector2(130, 44)
+			var dis := _ghost_button("Dismiss")
+			dis.custom_minimum_size = Vector2(110, 42)
+			dis.add_theme_color_override("font_color", UIStyle.RED.lightened(0.2))
 			dis.pressed.connect(_on_dismiss_companion.bind(cid))
 			cmds.add_child(dis)
-			_party_list.add_child(cmds)
 		else:
 			# Waiting companions can be called back up, so long as there is
 			# room: dismissing someone is never the end of them.
-			var cmds2 := HBoxContainer.new()
-			cmds2.add_theme_constant_override("separation", 8)
-			cmds2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var call_btn := _big_button("CALL")
-			call_btn.custom_minimum_size = Vector2(130, 44)
+			var call_btn := _big_button("Call", UIStyle.GREEN)
+			call_btn.custom_minimum_size = Vector2(110, 42)
 			call_btn.disabled = not PartyMan.can_recruit()
 			call_btn.pressed.connect(_on_call_companion.bind(cid))
-			cmds2.add_child(call_btn)
+			cmds.add_child(call_btn)
 			if not PartyMan.can_recruit():
-				cmds2.add_child(_body("Party full — dismiss someone first.",
-					16, Color(1, 1, 1, 0.45)))
-			_party_list.add_child(cmds2)
+				cmds.add_child(_body("Party full. Dismiss someone first.", 15, UIStyle.MUTED))
+		_party_list.add_child(card)
 	if not PartyMan.recruited.is_empty():
-		var hint := "Press V (gamepad: D-pad up) to cycle FOLLOW / STAY / ATTACK in the field. The blacksmith forges better gear for companions." if not DisplayServer.is_touchscreen_available() else "The blacksmith forges better gear for companions."
-		_party_list.add_child(_body(hint, 16, Color(1, 1, 1, 0.45)))
-	if PartyMan.recruited.is_empty():
-		_party_list.add_child(_body("No companions yet.", 22))
-		_party_list.add_child(_body("Some villagers may join you as your legend grows...", 18, Color(1, 1, 1, 0.45)))
+		var hint := "Press V (gamepad: D-pad up) to cycle Follow / Stay / Attack in the field. The blacksmith forges better gear for companions." if not DisplayServer.is_touchscreen_available() else "The blacksmith forges better gear for companions."
+		_party_list.add_child(_body(hint, 15, UIStyle.MUTED))
+	else:
+		var card := _card_box(false, 22)
+		var cv2 := VBoxContainer.new()
+		card.add_child(cv2)
+		cv2.add_child(_body("No companions yet.", 20))
+		cv2.add_child(_body("Some villagers may join you as your legend grows...", 15, UIStyle.MUTED))
+		_party_list.add_child(card)
 
-	var last := SaveGame.last_saved()
-	_save_status.text = "Slot %d  ·  %s" % [SaveGame.current_slot,
-		("last saved %s" % last) if last != "" else "no save yet"]
-	_music_btn.text = "MUSIC: " + ("ON" if AudioMan.music_enabled else "OFF")
-	_sfx_btn.text = "SFX: " + ("ON" if AudioMan.sfx_enabled else "OFF")
-	var cam_rig := get_tree().get_first_node_in_group("camera_rig")
-	if cam_rig != null and cam_rig.has_method("zoom_name"):
-		_camera_btn.text = "CAMERA: %s" % String(cam_rig.zoom_name())
-	_erase_armed = false
-	_erase_btn.text = "ERASE CURRENT SLOT"
-	_quit_armed = false
-	_quit_btn.text = "QUIT TO TITLE"
-	_slot_armed = 0
-	_refresh_slot_buttons()
-	_refresh_items()
-
-func _on_use_potion() -> void:
-	var player := get_tree().get_first_node_in_group("player")
-	if player != null and player.has_method("use_potion"):
-		if player.use_potion():
-			_refresh()
-		else:
-			AudioMan.play("click", 0.8, -4.0)
+func _member_card(letter: String, col: Color, title: String, sub: String, status: Control) -> PanelContainer:
+	var card := _card_box(false, 14)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	card.add_child(row)
+	var badge := UIStyle.badge(letter, col, 48.0)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(badge)
+	var cv := VBoxContainer.new()
+	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cv.add_theme_constant_override("separation", 8)
+	row.add_child(cv)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	cv.add_child(head)
+	var t := VBoxContainer.new()
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.add_theme_constant_override("separation", 0)
+	head.add_child(t)
+	t.add_child(_body(title, 18, UIStyle.TEXT))
+	if sub != "":
+		t.add_child(_body(sub, 15, UIStyle.MUTED))
+	head.add_child(status)
+	card.set_meta("col", cv)
+	return card
 
 func _on_save_pressed() -> void:
 	var player := get_tree().get_first_node_in_group("player")
@@ -1215,17 +1400,19 @@ func _on_save_slot_pressed(slot: int) -> void:
 	_on_save_pressed()
 	_refresh_slot_buttons()
 
-## Label each slot with what is in it, and mark the one that is armed.
 func _refresh_slot_buttons() -> void:
 	for i in _slot_btns.size():
 		var slot := i + 1
 		var btn := _slot_btns[i]
 		if slot == _slot_armed:
-			btn.text = "OVERWRITE SLOT %d?" % slot
+			btn.text = "Overwrite slot %d?" % slot
+			UIStyle.pill(btn, UIStyle.RED, 17, 230, 48)
 		elif slot == SaveGame.current_slot:
-			btn.text = "SAVE TO SLOT %d" % slot
+			btn.text = "Save to slot %d" % slot
+			UIStyle.pill(btn, Color(0.80, 0.62, 0.26), 17, 230, 48)
 		else:
-			btn.text = "SLOT %d" % slot
+			btn.text = "Slot %d" % slot
+			UIStyle.ghost(btn, 17, 230, 48)
 	if _slot_note == null:
 		return
 	var lines: Array[String] = []
@@ -1249,7 +1436,7 @@ func _on_call_companion(cid: String) -> void:
 func _on_quit_pressed() -> void:
 	if not _quit_armed:
 		_quit_armed = true
-		_quit_btn.text = "TAP AGAIN TO QUIT"
+		_quit_btn.text = "Tap again"
 		return
 	_quit_armed = false
 	AudioMan.play("click")
@@ -1261,23 +1448,23 @@ func _on_quit_pressed() -> void:
 
 func _on_music_toggle() -> void:
 	AudioMan.set_music_enabled(not AudioMan.music_enabled)
-	_music_btn.text = "MUSIC: " + ("ON" if AudioMan.music_enabled else "OFF")
+	_set_toggle(_music_btn, AudioMan.music_enabled)
 	SaveGame.save_settings()
 	AudioMan.play("click")
 
 func _on_sfx_toggle() -> void:
 	AudioMan.set_sfx_enabled(not AudioMan.sfx_enabled)
-	_sfx_btn.text = "SFX: " + ("ON" if AudioMan.sfx_enabled else "OFF")
+	_set_toggle(_sfx_btn, AudioMan.sfx_enabled)
 	SaveGame.save_settings()
 	AudioMan.play("click")
 
 func _on_erase_pressed() -> void:
 	if not _erase_armed:
 		_erase_armed = true
-		_erase_btn.text = "TAP AGAIN TO CONFIRM"
+		_erase_btn.text = "Tap again"
 		return
 	_erase_armed = false
-	_erase_btn.text = "ERASE CURRENT SLOT"
+	_erase_btn.text = "Erase"
 	SaveGame.delete_save()
 	AudioMan.play("click")
 	# Deleting the file alone did nothing lasting: the running game is

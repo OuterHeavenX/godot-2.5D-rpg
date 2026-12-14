@@ -96,8 +96,8 @@ func _build() -> void:
 	# Subtitle.
 	var sub := Label.new()
 	sub.text = "A  2.5D  ADVENTURE"
-	sub.add_theme_font_size_override("font_size", 24)
-	sub.add_theme_color_override("font_color", Color(0.45, 0.85, 1.0))
+	sub.add_theme_font_size_override("font_size", 20)
+	sub.add_theme_color_override("font_color", UIStyle.GOLD)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(sub)
 
@@ -109,19 +109,18 @@ func _build() -> void:
 	# Continue first when any slot holds a save, then New Game.
 	var has_save := SaveGame.any_save()
 	if has_save:
-		var cont := _make_menu_button("CONTINUE", 64, Color(0.15, 0.55, 0.75), Color(0.4, 0.9, 1.0))
+		var cont := _make_menu_button("Continue", 30, Color(0.80, 0.62, 0.26), Color(0, 0, 0, 0))
 		cont.pressed.connect(_open_slots.bind("load"))
 		vbox.add_child(cont)
 		_title_btns.append(cont)
-	var play := _make_menu_button("NEW GAME" if has_save else "PLAY", 64 if not has_save else 44,
-		Color(0.15, 0.55, 0.75) if not has_save else Color(0.55, 0.42, 0.15),
-		Color(0.4, 0.9, 1.0) if not has_save else Color(0.95, 0.78, 0.38))
+	var play := _make_menu_button("New game" if has_save else "Play", 30 if not has_save else 26,
+		Color(0.80, 0.62, 0.26) if not has_save else UIStyle.BLUE, Color(0, 0, 0, 0))
 	play.pressed.connect(_on_play_pressed)
 	vbox.add_child(play)
 	_title_btns.append(play)
 
 	# How to play button.
-	var how := _make_menu_button("HOW TO PLAY", 40, Color(0.18, 0.20, 0.28), Color(0.6, 0.65, 0.8))
+	var how := _make_menu_button("How to play", 24, Color(0, 0, 0, 0), Color(0, 0, 0, 0))
 	how.pressed.connect(_on_how)
 	vbox.add_child(how)
 	_title_btns.append(how)
@@ -145,15 +144,9 @@ func _build_slot_panel() -> void:
 	_slot_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_slot_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_slot_panel.visible = false
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.07, 0.12, 0.97)
-	style.set_border_width_all(2)
-	style.border_color = Color(0.95, 0.78, 0.38, 0.7)
-	style.set_corner_radius_all(16)
-	style.content_margin_left = 36
-	style.content_margin_right = 36
-	style.content_margin_top = 28
-	style.content_margin_bottom = 28
+	var style := UIStyle.panel()
+	style.content_margin_left = 30
+	style.content_margin_right = 30
 	_slot_panel.add_theme_stylebox_override("panel", style)
 	add_child(_slot_panel)
 
@@ -168,21 +161,22 @@ func _open_slots(mode: String) -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	_slot_panel.add_child(vbox)
 	var title := Label.new()
-	title.text = "LOAD GAME" if mode == "load" else "NEW GAME: CHOOSE A SLOT"
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color(0.95, 0.78, 0.38))
+	title.text = "Load game" if mode == "load" else "New game: choose a slot"
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", UIStyle.TEXT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 	for i in range(1, SaveGame.SLOTS + 1):
 		var used := SaveGame.has_save(i)
-		var text := "SLOT %d   %s" % [i, SaveGame.slot_summary(i)]
-		var b := _make_menu_button(text, 26, Color(0.18, 0.20, 0.28), Color(0.6, 0.65, 0.8))
-		b.custom_minimum_size = Vector2(560, 0)
+		var text := "Slot %d    %s" % [i, SaveGame.slot_summary(i)]
+		var b := _make_menu_button(text, 20, Color(0, 0, 0, 0), Color(0, 0, 0, 0))
+		b.custom_minimum_size = Vector2(560, 60)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if mode == "load" and not used:
 			b.disabled = true
 		b.pressed.connect(_on_slot_pressed.bind(i))
 		vbox.add_child(b)
-	var back := _make_menu_button("BACK", 26, Color(0.18, 0.20, 0.28), Color(0.6, 0.65, 0.8))
+	var back := _make_menu_button("Back", 20, Color(0, 0, 0, 0), Color(0, 0, 0, 0))
 	back.pressed.connect(_close_panel.bind(_slot_panel))
 	vbox.add_child(back)
 	_slot_panel.visible = true
@@ -201,7 +195,8 @@ func _on_slot_pressed(slot: int) -> void:
 		AudioMan.play("click", 0.8, -4.0)
 		var vbox := _slot_panel.get_child(0)
 		var b := vbox.get_child(slot) as Button
-		b.text = "SLOT %d   TAP AGAIN TO OVERWRITE" % slot
+		b.text = "Slot %d    tap again to overwrite" % slot
+		UIStyle.pill(b, UIStyle.RED, 20, 560, 60)
 		return
 	_slot_panel.visible = false
 	_set_title_focusable(true)
@@ -213,42 +208,26 @@ func _on_play_pressed() -> void:
 	else:
 		_on_play(1)
 
-func _make_menu_button(text: String, font_size: int, bg: Color, border: Color) -> Button:
+## Title-screen buttons share the in-game pills: a colour for the main
+## actions, an outline for the quiet ones (pass a clear colour for that).
+func _make_menu_button(text: String, font_size: int, bg: Color, _border: Color) -> Button:
 	var btn := Button.new()
 	btn.text = text
-	btn.add_theme_font_size_override("font_size", font_size)
-	btn.add_theme_color_override("font_color", Color(0.95, 0.96, 1.0))
-	btn.add_theme_color_override("font_hover_color", Color(1, 1, 1))
-	btn.custom_minimum_size = Vector2(340, 0)
+	var h := font_size * 2.0 + 8.0
+	if bg.a > 0.0:
+		UIStyle.pill(btn, bg, font_size, 340, h)
+	else:
+		UIStyle.ghost(btn, font_size, 340, h)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = bg
-	normal.set_border_width_all(3)
-	normal.border_color = border
-	normal.set_corner_radius_all(14)
-	normal.content_margin_top = 16
-	normal.content_margin_bottom = 16
-	normal.content_margin_left = 32
-	normal.content_margin_right = 32
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = bg.lightened(0.18)
-	hover.border_color = border.lightened(0.2)
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = bg.darkened(0.15)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	# Keyboard / gamepad focus: a bright outline over the button.
-	var focus := StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.set_border_width_all(4)
-	focus.border_color = Color(1.0, 0.92, 0.6)
-	focus.set_corner_radius_all(14)
-	focus.expand_margin_left = 3
-	focus.expand_margin_right = 3
-	focus.expand_margin_top = 3
-	focus.expand_margin_bottom = 3
-	btn.add_theme_stylebox_override("focus", focus)
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var sb := btn.get_theme_stylebox(st) as StyleBoxFlat
+		if sb != null:
+			sb = sb.duplicate() as StyleBoxFlat
+			sb.set_corner_radius_all(int(h * 0.5) - 1)
+			sb.content_margin_left = 28
+			sb.content_margin_right = 28
+			btn.add_theme_stylebox_override(st, sb)
+	btn.add_theme_stylebox_override("focus", UIStyle.focus_ring(int(h * 0.5) - 1))
 	return btn
 
 func _build_how_panel() -> void:
@@ -257,15 +236,9 @@ func _build_how_panel() -> void:
 	_how_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_how_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_how_panel.visible = false
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.07, 0.12, 0.97)
-	style.set_border_width_all(2)
-	style.border_color = Color(0.4, 0.85, 1.0, 0.7)
-	style.set_corner_radius_all(16)
-	style.content_margin_left = 36
-	style.content_margin_right = 36
-	style.content_margin_top = 18
-	style.content_margin_bottom = 18
+	var style := UIStyle.panel()
+	style.content_margin_left = 30
+	style.content_margin_right = 30
 	_how_panel.add_theme_stylebox_override("panel", style)
 	add_child(_how_panel)
 
@@ -274,9 +247,9 @@ func _build_how_panel() -> void:
 	_how_panel.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "HOW TO PLAY"
-	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(0.45, 0.85, 1.0))
+	title.text = "How to play"
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", UIStyle.TEXT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
@@ -299,20 +272,36 @@ func _build_how_panel() -> void:
 		["XP", "Slain skeletons grant XP. Level up for more HP, MP and"],
 		["", "harder hits. Dying costs a tenth of your gold."],
 	]
+	# Controls as a two-column sheet, the notes as one paragraph below.
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 4)
+	vbox.add_child(grid)
+	var notes: Array[String] = []
 	for line in lines:
-		var lbl := Label.new()
-		if line[0] == "":
-			lbl.text = line[1]
-			lbl.add_theme_color_override("font_color", Color(0.8, 0.82, 0.9))
-		else:
-			lbl.text = "%s:  %s" % [line[0], line[1]]
-			lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 1.0))
-		# Small enough that the whole sheet fits a 720-high screen.
-		lbl.add_theme_font_size_override("font_size", 19)
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(lbl)
+		if line[0] == "" or line[0] == "XP":
+			if line[1] != "":
+				notes.append(String(line[1]))
+			continue
+		var k := UIStyle.label(String(line[0]), 17, UIStyle.GOLD)
+		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(k)
+		var v := UIStyle.label(String(line[1]), 17, UIStyle.TEXT)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		grid.add_child(v)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 8)
+	vbox.add_child(gap)
+	var para := UIStyle.label(" ".join(notes), 16, UIStyle.MUTED)
+	para.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	para.custom_minimum_size = Vector2(620, 0)
+	vbox.add_child(para)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(0, 8)
+	vbox.add_child(gap2)
 
-	var close := _make_menu_button("CLOSE", 32, Color(0.18, 0.20, 0.28), Color(0.6, 0.65, 0.8))
+	var close := _make_menu_button("Close", 20, Color(0, 0, 0, 0), Color(0, 0, 0, 0))
 	close.pressed.connect(_on_close_how)
 	vbox.add_child(close)
 
