@@ -204,40 +204,36 @@ func _use_portal() -> void:
 
 func _build_prompt() -> void:
 	# Own canvas layer: above the vignette (5), below dialogue/shop (10+).
+	# A compact floating card at the bottom centre; talk prompts sit above it.
 	var layer := CanvasLayer.new()
 	layer.layer = 8
 	add_child(layer)
 	_prompt = Control.new()
 	_prompt.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_prompt.offset_top = -120
-	_prompt.offset_bottom = -20
+	_prompt.offset_top = -96
+	_prompt.offset_bottom = -16
+	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt.visible = false
-	# Dim background.
-	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.6)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_prompt.add_child(bg)
-	# Label.
-	_prompt_label = Label.new()
-	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt.add_child(center)
+	var card := UIStyle.prompt_card()
+	center.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	card.add_child(row)
+	_prompt_label = UIStyle.label("", 19, UIStyle.TEXT)
 	_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_prompt_label.add_theme_font_size_override("font_size", 28)
-	_prompt_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_prompt_label.offset_bottom = -50
-	_prompt.add_child(_prompt_label)
-	# Enter button.
+	_prompt_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_prompt_label)
 	_prompt_button = Button.new()
 	_prompt_button.text = _button_text("ENTER")
-	_prompt_button.custom_minimum_size = Vector2(200, 60)
-	_prompt_button.add_theme_font_size_override("font_size", 32)
+	UIStyle.pill(_prompt_button, UIStyle.GOLD.darkened(0.25), 19, 120, 48)
 	_prompt_button.focus_mode = Control.FOCUS_NONE
-	_prompt_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_prompt_button.offset_left = -100
-	_prompt_button.offset_right = 100
-	_prompt_button.offset_top = -70
-	_prompt_button.offset_bottom = -10
+	_prompt_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_prompt_button.pressed.connect(_on_enter_pressed)
-	_prompt.add_child(_prompt_button)
+	row.add_child(_prompt_button)
 	layer.add_child(_prompt)
 
 func _button_text(verb: String) -> String:
@@ -290,6 +286,7 @@ func _on_door_exit(body: Node3D, _area: Area3D) -> void:
 
 func _show_prompt(text: String) -> void:
 	_prompt_label.text = text
+	UIStyle.place_prompt(_prompt, 16.0, 80.0)
 	_prompt.visible = true
 
 func _hide_prompt() -> void:
@@ -325,7 +322,7 @@ func _enter_interior(interior_name: String, return_pos: Vector3) -> void:
 	_snap_camera()
 	# Show exit prompt (reusing the same UI).
 	var return_word := "town" if interior_name.begins_with("grimholt_") else "village"
-	_show_prompt("Exit to %s? (or walk back through the door)" % return_word)
+	_show_prompt("Back to the %s" % return_word)
 	_prompt_button.text = _button_text("EXIT")
 
 func exit_interior() -> void:

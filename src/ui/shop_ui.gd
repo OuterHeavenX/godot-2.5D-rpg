@@ -39,8 +39,8 @@ func _build_talk_prompt() -> void:
 	# A floating card at the bottom: what the seller says, and TALK.
 	_talk_prompt = Control.new()
 	_talk_prompt.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_talk_prompt.offset_top = -150
-	_talk_prompt.offset_bottom = -24
+	_talk_prompt.offset_top = -220
+	_talk_prompt.offset_bottom = -100
 	_talk_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_talk_prompt.visible = false
 	var center := CenterContainer.new()
@@ -52,15 +52,15 @@ func _build_talk_prompt() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	card.add_child(row)
-	_greeting_label = UIStyle.label(_greeting, 20, UIStyle.TEXT)
+	_greeting_label = UIStyle.label(_greeting, 19, UIStyle.TEXT)
 	_greeting_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_greeting_label.custom_minimum_size = Vector2(300, 0)
+	_greeting_label.custom_minimum_size = Vector2(240, 0)
 	_greeting_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_greeting_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_greeting_label)
 	var talk_btn := Button.new()
 	talk_btn.text = "SHOP" if DisplayServer.is_touchscreen_available() else "SHOP  (E)"
-	UIStyle.pill(talk_btn, UIStyle.GREEN, 20, 130, 50)
+	UIStyle.pill(talk_btn, UIStyle.GREEN, 19, 120, 48)
 	talk_btn.focus_mode = Control.FOCUS_NONE
 	talk_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	talk_btn.pressed.connect(_on_talk_pressed)
@@ -282,6 +282,7 @@ func show_talk_prompt() -> void:
 	_at_counter = true
 	if _shop_panel.visible:
 		return
+	UIStyle.place_prompt(_talk_prompt, 100.0, 120.0)
 	_talk_prompt.visible = true
 
 func hide_talk_prompt() -> void:

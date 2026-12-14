@@ -147,15 +147,12 @@ func _build_button() -> void:
 	add_child(_menu_btn)
 
 func _panel_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.07, 0.12, 0.97)
-	style.set_border_width_all(2)
-	style.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.6)
-	style.set_corner_radius_all(14)
+	var style := UIStyle.box(UIStyle.BG, 20, UIStyle.EDGE, 1, 20)
 	style.content_margin_left = 24
 	style.content_margin_right = 24
-	style.content_margin_top = 20
-	style.content_margin_bottom = 20
+	style.shadow_color = Color(0, 0, 0, 0.45)
+	style.shadow_size = 18
+	style.shadow_offset = Vector2(0, 6)
 	return style
 
 func _build_menu() -> void:
@@ -229,8 +226,9 @@ func _build_menu() -> void:
 		tab_bar.add_child(b)
 		_tab_btns.append(b)
 	var close_btn := _make_tab("CLOSE")
-	close_btn.add_theme_color_override("font_color", Color(1.0, 0.55, 0.5))
-	close_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.7, 0.65))
+	close_btn.add_theme_color_override("font_color", UIStyle.RED)
+	close_btn.add_theme_color_override("font_focus_color", UIStyle.RED)
+	close_btn.add_theme_color_override("font_hover_color", UIStyle.RED.lightened(0.25))
 	close_btn.pressed.connect(toggle)
 	tab_bar.add_child(close_btn)
 
@@ -311,19 +309,23 @@ func _make_tab(text: String) -> Button:
 	_style_tab(b, false)
 	return b
 
+## Segmented-control tabs: the open tab is a filled gold pill, the rest
+## are quiet text that light up on hover; focus gets the shared ring.
 func _style_tab(b: Button, selected: bool) -> void:
-	for state in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.95, 0.78, 0.38, 0.14) if selected \
-			else Color(0.95, 0.78, 0.38, 0.05) if state == "hover" \
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var bg := UIStyle.GOLD if selected \
+			else Color(1, 1, 1, 0.07) if state == "hover" or state == "hover_pressed" \
 			else Color(0, 0, 0, 0)
-		sb.set_corner_radius_all(8)
+		var sb := UIStyle.box(bg, 22, Color(0, 0, 0, 0), 0, 10)
 		sb.content_margin_left = 16
-		sb.content_margin_top = 12
-		sb.content_margin_bottom = 12
+		sb.content_margin_right = 16
 		b.add_theme_stylebox_override(state, sb)
-	b.add_theme_color_override("font_color", GOLD if selected else GOLD_DIM)
-	b.add_theme_color_override("font_hover_color", GOLD)
+	b.add_theme_stylebox_override("focus", UIStyle.focus_ring(22))
+	var fg := Color(0.08, 0.08, 0.10) if selected else UIStyle.MUTED
+	b.add_theme_color_override("font_color", fg)
+	b.add_theme_color_override("font_focus_color", fg)
+	b.add_theme_color_override("font_pressed_color", fg)
+	b.add_theme_color_override("font_hover_color", fg if selected else UIStyle.TEXT)
 
 func _page() -> VBoxContainer:
 	var v := VBoxContainer.new()
@@ -371,20 +373,7 @@ func _row(key: String, value: String) -> HBoxContainer:
 func _big_button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.add_theme_font_size_override("font_size", 24)
-	b.custom_minimum_size = Vector2(280, 56)
-	b.focus_mode = Control.FOCUS_ALL
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.95, 0.78, 0.38, 0.12)
-	sb.set_border_width_all(2)
-	sb.border_color = GOLD
-	sb.set_corner_radius_all(10)
-	b.add_theme_stylebox_override("normal", sb)
-	var sb2: StyleBoxFlat = sb.duplicate()
-	sb2.bg_color = Color(0.95, 0.78, 0.38, 0.25)
-	b.add_theme_stylebox_override("hover", sb2)
-	b.add_theme_stylebox_override("pressed", sb2)
-	b.add_theme_color_override("font_color", GOLD)
+	UIStyle.pill(b, UIStyle.GOLD.darkened(0.3), 22, 280, 56)
 	return b
 
 # ---------------------------------------------------------------- pages

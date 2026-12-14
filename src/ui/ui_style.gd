@@ -165,3 +165,11 @@ static func prompt_card() -> PanelContainer:
 	s.shadow_size = 16
 	p.add_theme_stylebox_override("panel", s)
 	return p
+
+## Bottom prompts sit just above the bottom edge in landscape; in portrait
+## the touch controls fill the lower third, so they float above those.
+static func place_prompt(c: Control, bottom := 16.0, height := 80.0) -> void:
+	var vp := c.get_viewport().get_visible_rect().size if c.is_inside_tree() else Vector2(1280, 720)
+	var lift := 340.0 if vp.y > vp.x else 0.0
+	c.offset_bottom = -(bottom + lift)
+	c.offset_top = c.offset_bottom - height

@@ -34,172 +34,123 @@ func _ready() -> void:
 	_build()
 	visible = true
 
+var _card: PanelContainer
+var _talk_label: Label
+
 func _build() -> void:
+	# A floating card along the bottom: speaker chip, the line, and buttons.
 	_panel = Control.new()
-	_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_panel.offset_top = -230
-	_panel.offset_bottom = -20
+	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.visible = false
-	# Main box: deep blue-black with subtle vertical gradient feel.
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.09, 0.16, 0.96)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_panel.add_child(bg)
-	# Outer gold border (thick).
-	var outer := ReferenceRect.new()
-	outer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	outer.border_width = 4.0
-	outer.border_color = Color(0.85, 0.70, 0.35)
-	_panel.add_child(outer)
-	# Inner thin border (inset).
-	var inner := ReferenceRect.new()
-	inner.set_anchors_preset(Control.PRESET_FULL_RECT)
-	inner.offset_left = 8
-	inner.offset_top = 8
-	inner.offset_right = -8
-	inner.offset_bottom = -8
-	inner.border_width = 1.5
-	inner.border_color = Color(0.85, 0.70, 0.35, 0.5)
-	_panel.add_child(inner)
-	# Corner diamonds.
-	for cx in [0.0, 1.0]:
-		for cy in [0.0, 1.0]:
-			var diamond := ColorRect.new()
-			diamond.color = Color(0.85, 0.70, 0.35)
-			diamond.custom_minimum_size = Vector2(12, 12)
-			diamond.size = Vector2(12, 12)
-			diamond.rotation = PI / 4
-			diamond.set_anchors_preset(Control.PRESET_TOP_LEFT)
-			# Position at corners (anchor trick: use offsets).
-			diamond.anchor_left = cx
-			diamond.anchor_right = cx
-			diamond.anchor_top = cy
-			diamond.anchor_bottom = cy
-			diamond.offset_left = -6
-			diamond.offset_top = -6
-			diamond.offset_right = 6
-			diamond.offset_bottom = 6
-			_panel.add_child(diamond)
-	# Name plate: overlaps the top edge, classic JRPG style.
-	var plate := ColorRect.new()
-	plate.color = Color(0.10, 0.12, 0.22, 0.98)
-	plate.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	plate.offset_left = 32
-	plate.offset_top = -22
-	plate.offset_right = 332
-	plate.offset_bottom = 22
-	_panel.add_child(plate)
-	var plate_border := ReferenceRect.new()
-	plate_border.set_anchors_preset(Control.PRESET_FULL_RECT)
-	plate_border.border_width = 2.5
-	plate_border.border_color = Color(0.85, 0.70, 0.35)
-	plate.add_child(plate_border)
-	_name_label = Label.new()
-	_name_label.add_theme_font_size_override("font_size", 28)
-	_name_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.55))
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	plate.add_child(_name_label)
-	# Dialogue text (typewriter).
-	_text_label = Label.new()
-	_text_label.add_theme_font_size_override("font_size", 26)
-	_text_label.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
+	_card = PanelContainer.new()
+	_card.add_theme_stylebox_override("panel", UIStyle.panel())
+	_panel.add_child(_card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	_card.add_child(col)
+	var head := HBoxContainer.new()
+	col.add_child(head)
+	var chip := PanelContainer.new()
+	var cs := UIStyle.chip(UIStyle.GOLD)
+	chip.add_theme_stylebox_override("panel", cs)
+	head.add_child(chip)
+	_name_label = UIStyle.label("", 18, UIStyle.GOLD)
+	chip.add_child(_name_label)
+	_text_label = UIStyle.label("", 22, UIStyle.TEXT)
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_text_label.offset_left = 32
-	_text_label.offset_top = 40
-	_text_label.offset_right = -32
-	_text_label.offset_bottom = -70
-	_panel.add_child(_text_label)
-	# Bouncing "next" indicator.
-	_next_indicator = Label.new()
-	_next_indicator.text = "▼"
-	_next_indicator.add_theme_font_size_override("font_size", 32)
-	_next_indicator.add_theme_color_override("font_color", Color(0.85, 0.70, 0.35))
-	_next_indicator.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_next_indicator.offset_left = -60
-	_next_indicator.offset_top = -60
-	_next_indicator.offset_right = -20
-	_next_indicator.offset_bottom = -20
-	_panel.add_child(_next_indicator)
+	_text_label.custom_minimum_size = Vector2(0, 62)
+	_text_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_text_label)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(row)
+	# Pulsing dots: there is more to read.
+	_next_indicator = UIStyle.label("• • •", 18, UIStyle.GOLD)
+	_next_indicator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_next_indicator.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_next_indicator)
+	_accept_btn = _quest_button("ACCEPT", UIStyle.GREEN)
+	_accept_btn.pressed.connect(_on_quest_accept)
+	row.add_child(_accept_btn)
+	_decline_btn = Button.new()
+	_decline_btn.text = "DECLINE"
+	_decline_btn.visible = false
+	UIStyle.ghost(_decline_btn, 18, 130, 46)
+	_decline_btn.pressed.connect(_on_quest_decline)
+	row.add_child(_decline_btn)
+	_complete_btn = _quest_button("COMPLETE", UIStyle.AMBER)
+	_complete_btn.pressed.connect(_on_quest_complete)
+	row.add_child(_complete_btn)
 	_next_btn = Button.new()
 	_next_btn.text = "NEXT"
-	_next_btn.custom_minimum_size = Vector2(140, 44)
-	_next_btn.add_theme_font_size_override("font_size", 24)
-	_next_btn.focus_mode = Control.FOCUS_ALL
-	_next_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_next_btn.offset_left = -180
-	_next_btn.offset_top = -58
-	_next_btn.offset_right = -40
-	_next_btn.offset_bottom = -14
+	UIStyle.pill(_next_btn, UIStyle.BLUE, 18, 130, 46)
 	_next_btn.pressed.connect(_on_next)
-	_panel.add_child(_next_btn)
-	# Quest buttons: ACCEPT/DECLINE on offer last lines, COMPLETE on turn-ins.
-	_accept_btn = _quest_button("ACCEPT", Color(0.45, 0.85, 0.5))
-	_accept_btn.offset_left = -360
-	_accept_btn.offset_right = -200
-	_accept_btn.pressed.connect(_on_quest_accept)
-	_panel.add_child(_accept_btn)
-	_decline_btn = _quest_button("DECLINE", Color(0.9, 0.55, 0.5))
-	_decline_btn.offset_left = -180
-	_decline_btn.offset_right = -40
-	_decline_btn.pressed.connect(_on_quest_decline)
-	_panel.add_child(_decline_btn)
-	_complete_btn = _quest_button("COMPLETE", Color(1.0, 0.85, 0.35))
-	_complete_btn.offset_left = -180
-	_complete_btn.offset_right = -40
-	_complete_btn.pressed.connect(_on_quest_complete)
-	_panel.add_child(_complete_btn)
+	row.add_child(_next_btn)
 	add_child(_panel)
+	get_viewport().size_changed.connect(_layout)
+	_layout()
 	_build_talk_button()
+
+## Card width follows the screen: full width less a margin on phones,
+## capped on wide screens, always sitting just above the bottom edge.
+func _layout() -> void:
+	if _card == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var wdt: float = minf(vp.x - 24.0, 860.0)
+	# Pinned to the bottom edge and growing upwards, so longer lines
+	# never push the buttons off screen.
+	_card.anchor_left = 0.5
+	_card.anchor_right = 0.5
+	_card.anchor_top = 1.0
+	_card.anchor_bottom = 1.0
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_card.offset_left = -wdt * 0.5
+	_card.offset_right = wdt * 0.5
+	_card.offset_top = -16.0
+	_card.offset_bottom = -16.0
 
 func _quest_button(text: String, color: Color) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.visible = false
-	b.custom_minimum_size = Vector2(140, 44)
-	b.add_theme_font_size_override("font_size", 24)
-	b.add_theme_color_override("font_color", color)
-	b.focus_mode = Control.FOCUS_ALL
-	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	b.offset_top = -58
-	b.offset_bottom = -14
+	UIStyle.pill(b, color, 18, 130, 46)
 	return b
 
-## Small TALK button shown on proximity (does NOT pause the game).
-## Tapping it opens the full dialogue.
+## Small TALK prompt shown on proximity (does NOT pause the game).
+## Tapping it opens the full dialogue. It floats above the door prompt.
 func _build_talk_button() -> void:
 	_talk_panel = Control.new()
 	_talk_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_talk_panel.offset_top = -240
-	_talk_panel.offset_bottom = -120
+	_talk_panel.offset_top = -220
+	_talk_panel.offset_bottom = -100
+	_talk_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_talk_panel.visible = false
-	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.55)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_talk_panel.add_child(bg)
-	var label := Label.new()
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 24)
-	label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	label.offset_top = 8
-	label.offset_bottom = -62
-	label.name = "TalkLabel"
-	_talk_panel.add_child(label)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_talk_panel.add_child(center)
+	var card := UIStyle.prompt_card()
+	center.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	card.add_child(row)
+	_talk_label = UIStyle.label("", 19, UIStyle.TEXT)
+	_talk_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_talk_label.custom_minimum_size = Vector2(220, 0)
+	_talk_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_talk_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_talk_label)
 	_talk_btn = Button.new()
 	_talk_btn.text = "TALK" if DisplayServer.is_touchscreen_available() else "TALK  (E)"
-	_talk_btn.custom_minimum_size = Vector2(160, 50)
-	_talk_btn.add_theme_font_size_override("font_size", 28)
+	UIStyle.pill(_talk_btn, UIStyle.BLUE, 19, 120, 48)
 	_talk_btn.focus_mode = Control.FOCUS_NONE
-	_talk_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_talk_btn.offset_left = -80
-	_talk_btn.offset_right = 80
-	_talk_btn.offset_top = -55
-	_talk_btn.offset_bottom = -5
+	_talk_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_talk_btn.pressed.connect(_on_talk_pressed)
-	_talk_panel.add_child(_talk_btn)
+	row.add_child(_talk_btn)
 	add_child(_talk_panel)
 
 ## Whose radius the hero is standing in, or "" when nobody's. Opening a
@@ -213,8 +164,8 @@ func show_talk_button(npc_name: String, lines: Array, offer := "", turnin := "")
 	_pending_lines = lines
 	_pending_offer = offer
 	_pending_turnin = turnin
-	var label := _talk_panel.get_node("TalkLabel") as Label
-	label.text = "%s wants to talk" % npc_name
+	_talk_label.text = "%s wants to talk" % npc_name
+	UIStyle.place_prompt(_talk_panel, 100.0, 120.0)
 	_talk_panel.visible = true
 
 ## Called when the hero leaves an NPC's radius. Only the NPC that put the
@@ -238,6 +189,7 @@ func _on_talk_pressed() -> void:
 
 func show_dialogue(npc_name: String, lines: Array, offer := "", turnin := "") -> void:
 	_name_label.text = npc_name
+	_layout()
 	_lines = lines
 	_offer_id = offer
 	_turnin_id = turnin
@@ -372,17 +324,17 @@ func _process(delta: float) -> void:
 		var count := int(_char_timer * CHARS_PER_SEC)
 		_text_label.text = _full_text.left(count)
 		if _text_label.text.length() >= _full_text.length():
-			_next_indicator.visible = true
+			_next_indicator.visible = _idx < _lines.size() - 1
 	else:
-		# Bounce the next indicator.
+		# Pulse the "more to read" dots.
 		_bounce_time += delta
-		_next_indicator.position.y = _next_indicator.position.y + sin(_bounce_time * 6.0) * 0.5
+		_next_indicator.modulate.a = 0.55 + 0.45 * sin(_bounce_time * 5.0)
 
 func _on_next() -> void:
 	# First tap completes the typewriter; second tap advances.
 	if _text_label.text.length() < _full_text.length():
 		_text_label.text = _full_text
-		_next_indicator.visible = true
+		_next_indicator.visible = _idx < _lines.size() - 1
 		return
 	_idx += 1
 	if _idx >= _lines.size():

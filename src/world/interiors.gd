@@ -1,7 +1,10 @@
 extends Node3D
 ## Builds interior rooms for enterable buildings. Rooms are placed far
 ## off-map (x=500+) so the player can be teleported inside.
-## Each room: floor, 4 walls, ceiling, exit door trigger, basic furniture.
+## Each room: open-fronted shell, collision, light, NPC; interior_decor.gd
+## supplies textures and furniture.
+
+const _Decor := preload("res://src/world/interior_decor.gd")
 
 const ROOM_X := 500.0  # Base X for interiors
 const ROOM_SPACING := 40.0  # Distance between rooms
@@ -19,70 +22,6 @@ const ROOMS := [
 ]
 
 var _rooms := {}  # name -> {"origin": Vector3, "exit_pos": Vector3}
-
-# Procedural textures for the Emberfell tavern floor
-# and walls (the flat browns get wood planks / stone blocks). Generated at
-# runtime so the headless PNG import pipeline is never involved. Only the
-# "tavern" room uses them — every other room keeps its flat colors.
-var _tavern_floor_tex: Texture2D = null
-var _tavern_wall_tex: Texture2D = null
-
-func _ensure_tavern_textures() -> void:
-	if _tavern_floor_tex == null:
-		_tavern_floor_tex = _make_plank_texture()
-	if _tavern_wall_tex == null:
-		_tavern_wall_tex = _make_stone_texture()
-
-## Dark muted wood planks (detail texture; the room's warm brown
-## albedo_color multiplies on top, so the grimdark mood stays).
-func _make_plank_texture() -> Texture2D:
-	var size := 128
-	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77031
-	var plank_h := size / 8  # 8 planks per tile
-	var plank_tone: Array[float] = []
-	for p in 8:
-		plank_tone.append(rng.randf_range(0.90, 1.0))
-	for y in size:
-		var plank: int = mini(y / plank_h, 7)
-		var tone: float = plank_tone[plank]
-		for x in size:
-			var v := tone
-			# Long horizontal grain streaks + a little noise.
-			v *= 1.0 + 0.05 * sin(float(x) * 0.11 + float(plank) * 2.3) \
-				+ 0.04 * sin(float(x) * 0.031 + float(y) * 0.7)
-			v *= 1.0 + rng.randf_range(-0.03, 0.03)
-			var c := Color(0.86 * v, 0.83 * v, 0.79 * v)
-			if y % plank_h < 2:
-				c = Color(0.40, 0.36, 0.32)  # gap between planks
-			var seam_x := (plank * 53 + 20) % size  # staggered butt joints
-			if abs(x - seam_x) < 1:
-				c = Color(0.42, 0.38, 0.34)
-			img.set_pixel(x, y, c)
-	return ImageTexture.create_from_image(img)
-
-## Dark muted stone blocks with mortar courses.
-func _make_stone_texture() -> Texture2D:
-	var size := 128
-	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 91337
-	var course_h := size / 6
-	var block_w := size / 2
-	for y in size:
-		var course: int = mini(y / course_h, 5)
-		var offset := (course % 2) * (block_w / 2)
-		for x in size:
-			var bx := (x + offset) % size
-			var block := bx / block_w
-			var tone := 0.94 + 0.06 * sin(float(course * 7 + block) * 3.1)
-			var v := tone * (1.0 + rng.randf_range(-0.025, 0.025))
-			var c := Color(0.82 * v, 0.80 * v, 0.76 * v)
-			if y % course_h < 2 or bx % block_w < 2:
-				c = Color(0.36, 0.33, 0.30)  # mortar
-			img.set_pixel(x, y, c)
-	return ImageTexture.create_from_image(img)
 
 func _ready() -> void:
 	for i in ROOMS.size():
@@ -105,47 +44,29 @@ func _build_room(room: Dictionary, origin: Vector3) -> void:
 	var d := size.y
 	var h := 4.0  # Wall height
 
-	# Floor.
-	var floor_tex: Texture2D = null
-	var wall_tex: Texture2D = null
-	if room["name"] == "tavern":
-		_ensure_tavern_textures()
-		floor_tex = _tavern_floor_tex
-		wall_tex = _tavern_wall_tex
-	var floor := _box(Vector3(w, 0.2, d), floor_color, floor_tex, Vector3(7, 6, 1))
-	floor.position = origin + Vector3(0, -0.1, 0)
-	add_child(floor)
-
-	# No ceiling: the angled follow camera looks down from above,
-	# so a ceiling would block the view of the interior.
-
-	# Walls: north, east, west. No south wall (dollhouse view) — the angled
-	# camera looks from the south, so a south wall would block the interior.
-	# South edge keeps invisible collision so the player can't walk into the void.
-	var wall_mat := wall_color
-	# North wall (full).
-	var north := _box(Vector3(w, h, 0.3), wall_mat, wall_tex, Vector3(7, 2, 1))
-	north.position = origin + Vector3(0, h / 2, -d / 2)
-	add_child(north)
-	# East and west walls.
-	var east := _box(Vector3(0.3, h, d), wall_mat, wall_tex, Vector3(6, 2, 1))
-	east.position = origin + Vector3(w / 2, h / 2, 0)
-	add_child(east)
-	var west := _box(Vector3(0.3, h, d), wall_mat, wall_tex, Vector3(6, 2, 1))
-	west.position = origin + Vector3(-w / 2, h / 2, 0)
-	add_child(west)
+	# Plain outer wall shells (north, east, west). No south wall (dollhouse
+	# view) and no ceiling: the follow camera looks in from the south and above.
+	# The textured floor and inner wall finish come from InteriorDecor.
+	for data in [
+		[Vector3(w, h, 0.3), Vector3(0, h / 2, -d / 2)],
+		[Vector3(0.3, h, d), Vector3(w / 2, h / 2, 0)],
+		[Vector3(0.3, h, d), Vector3(-w / 2, h / 2, 0)],
+	]:
+		var shell := _box(data[0], wall_color.darkened(0.3))
+		shell.position = origin + data[1]
+		add_child(shell)
 
 	# Collision: static bodies for floor and walls.
 	_add_collision(origin, w, d, h)
 
-	# Basic furniture: table + crates.
-	_add_furniture(origin, room["name"])
+	# Wall finish, windows, sconces, rugs and furniture.
+	_furnish(room, origin)
 
 	# Warm interior light.
 	var light := OmniLight3D.new()
 	light.position = origin + Vector3(0, 3.0, 0)
 	light.light_color = Color(1.0, 0.85, 0.65)
-	light.light_energy = 1.2
+	light.light_energy = 1.0
 	light.omni_range = 15.0
 	add_child(light)
 	# Shopkeeper in the market.
@@ -216,25 +137,160 @@ func _add_collision(origin: Vector3, w: float, d: float, h: float) -> void:
 	body.add_child(scol)
 	add_child(body)
 
-func _add_furniture(origin: Vector3, room_name: String) -> void:
-	if room_name == "tavern":
-		_add_tavern_furniture(origin)
-	else:
-		# Simple table.
-		var table := _box(Vector3(2.0, 0.1, 1.0), Color(0.45, 0.32, 0.20))
-		table.position = origin + Vector3(0, 0.9, -1.0)
-		add_child(table)
-		for lx in [-0.8, 0.8]:
-			for lz in [-0.4, 0.4]:
-				var leg := _box(Vector3(0.12, 0.9, 0.12), Color(0.40, 0.28, 0.18))
-				leg.position = origin + Vector3(lx, 0.45, -1.0 + lz)
-				add_child(leg)
-	# Crates in corner.
-	for i in 3:
-		var crate := _box(Vector3(0.8, 0.8, 0.8), Color(0.55, 0.42, 0.28))
-		crate.position = origin + Vector3(-3.0 + (i % 2) * 0.9, 0.4, 2.5 - (i / 2) * 0.9)
-		crate.rotation.y = randf() * 0.5
-		add_child(crate)
+## Dresses a room: textured shell, windows and sconces, then the furniture
+## for its kind. Keeps the counter spot (0, 0, -2.5) and the walk up from
+## the south edge clear.
+func _furnish(room: Dictionary, origin: Vector3) -> void:
+	var name: String = room["name"]
+	var cold := name.begins_with("grimholt")
+	var stone := cold or name == "blacksmith"
+	var dc := _Decor.new(self, origin, room["size"], stone, cold)
+	var floor_tint: Color = room["floor"]
+	var wall_tint: Color = room["wall"]
+	dc.dress_shell(floor_tint.lightened(0.15), wall_tint.lightened(0.35 if not stone else 0.2))
+	match name:
+		"market", "grimholt_market":
+			_furnish_market(dc, cold)
+		"blacksmith":
+			_furnish_smithy(dc)
+		"tavern":
+			_add_tavern_furniture(origin)
+			_furnish_tavern_extras(dc)
+		"grimholt_tavern":
+			_furnish_grimholt_tavern(dc)
+		_:
+			_furnish_house(dc, cold)
+
+func _furnish_market(dc, cold: bool) -> void:
+	var hd: float = dc.d / 2
+	var hw: float = dc.w / 2
+	dc.counter(Vector3(0, 0, -1.5), 3.4)
+	dc.bottle(Vector3(-1.3, 1.0, -1.5), Color(0.85, 0.15, 0.15))
+	dc.bottle(Vector3(-1.1, 1.0, -1.4), Color(0.2, 0.45, 0.95))
+	dc.coin_pile(Vector3(1.1, 1.0, -1.5))
+	dc.book_row(Vector3(0.5, 1.0, -1.6), 3)
+	dc.window_north(0.0, 2.6)
+	dc.sconce_north(-1.5)
+	dc.sconce_north(1.5)
+	dc.shelf_north(-3.0, 1.3, "potions")
+	dc.shelf_north(-3.0, 2.2, "jars")
+	dc.shelf_north(3.0, 1.3, "jars")
+	dc.shelf_north(3.0, 2.2, "potions")
+	dc.crate_stack(Vector3(-hw + 0.8, 0, -hd + 0.8), 0.1)
+	dc.prop("sack.gltf", Vector3(-hw + 1.9, 0, -hd + 0.7), 0.4)
+	dc.prop("sack.gltf", Vector3(-hw + 2.0, 0, -hd + 1.3), -0.3)
+	dc.barrels(Vector3(hw - 0.8, 0, -hd + 0.8))
+	# East wall: weapons and a display table.
+	dc.prop("weaponrack.gltf", Vector3(hw - 0.5, 0, -0.6), -PI / 2, 6.0)
+	dc.kay("table_small_decorated_A.gltf.glb", Vector3(hw - 1.4, 0, 1.6), 0.3)
+	dc.solid(Vector3(hw - 1.4, 0, 1.6), Vector3(1.0, 1.0, 1.0))
+	dc.kay("stool.gltf.glb", Vector3(hw - 2.4, 0, 1.9), 0.4)
+	dc.window_side(true, 3.0)
+	dc.sconce_side(true, -2.4)
+	# West wall: goods table with crates.
+	dc.kay("table_medium.gltf.glb", Vector3(-hw + 1.4, 0, 1.0), 0.0, 0.8)
+	dc.solid(Vector3(-hw + 1.4, 0, 1.0), Vector3(1.6, 0.85, 1.6))
+	dc.prop("crate_A_small.gltf", Vector3(-hw + 1.2, 0.8, 0.8), 0.3, 3.0)
+	dc.jar(Vector3(-hw + 1.7, 0.8, 1.4), Color(0.55, 0.42, 0.3))
+	dc.bottle(Vector3(-hw + 1.5, 0.8, 1.5), Color(0.25, 0.8, 0.35))
+	dc.prop("barrel.gltf", Vector3(-hw + 0.7, 0, 3.4))
+	dc.solid(Vector3(-hw + 0.7, 0, 3.4), Vector3(0.9, 0.9, 0.9))
+	dc.window_side(false, 3.0)
+	dc.sconce_side(false, -2.4)
+	dc.rug(Vector3(0, 0, 1.6), Vector2(3.2, 4.2), "fur" if cold else "rug_red")
+
+func _furnish_smithy(dc) -> void:
+	var hd: float = dc.d / 2
+	var hw: float = dc.w / 2
+	dc.forge(Vector3(-3.2, 0, -hd + 1.05))
+	dc.prop("barrel.gltf", Vector3(-1.5, 0, -hd + 0.75))
+	dc.cyl(Vector3(-1.5, 0.82, -hd + 0.75), 0.33, 0.02, dc.mat(Color(0.15, 0.3, 0.45), null, Vector3.ONE, 0.2))
+	dc.solid(Vector3(-1.5, 0, -hd + 0.75), Vector3(0.9, 0.9, 0.9))
+	dc.anvil(Vector3(1.7, 0, -1.8))
+	dc.shelf_north(2.6, 1.6, "ingots")
+	dc.shelf_north(4.2, 1.6, "ingots")
+	dc.sconce_north(1.0)
+	dc.window_north(3.4, 2.8, 1.2, 0.8)
+	dc.prop("weaponrack.gltf", Vector3(hw - 0.5, 0, -2.6), -PI / 2, 6.0)
+	dc.prop("weaponrack.gltf", Vector3(hw - 0.5, 0, -0.9), -PI / 2, 6.0)
+	dc.prop("resource_lumber.gltf", Vector3(hw - 1.6, 0, 3.4), PI / 2 + 0.05, 3.2)
+	dc.solid(Vector3(hw - 1.6, 0, 3.4), Vector3(1.1, 0.7, 2.2))
+	dc.sconce_side(true, 1.2)
+	dc.tool_bench(Vector3(-hw + 1.2, 0, 1.2))
+	dc.prop("resource_stone.gltf", Vector3(-hw + 1.1, 0, 3.8), 0.4, 3.0)
+	dc.sconce_side(false, -1.2)
+	dc.window_side(false, 3.2, 2.6, 1.0, 0.8)
+	dc.rug(Vector3(0.6, 0, 0.6), Vector2(2.6, 3.2), "rug_blue")
+
+func _furnish_tavern_extras(dc) -> void:
+	var hd: float = dc.d / 2
+	var hw: float = dc.w / 2
+	dc.fireplace(Vector3(hw - 0.6, 0, -2.0), false, -1.0)
+	dc.window_north(3.4, 2.6)
+	dc.sconce_north(1.4)
+	dc.sconce_north(-1.4)
+	dc.sconce_side(false, -1.8)
+	dc.window_side(false, 3.2)
+	dc.kay("table_small.gltf.glb", Vector3(-3.6, 0, 4.0), 0.3)
+	dc.kay("stool.gltf.glb", Vector3(-4.6, 0, 4.2), 0.2)
+	dc.kay("stool.gltf.glb", Vector3(-2.7, 0, 3.6), -0.5)
+	dc.bottle(Vector3(-3.6, 1.0, 4.0), Color(0.5, 0.3, 0.12))
+	dc.rug(Vector3(0, 0, 2.6), Vector2(3.4, 3.8), "rug_red")
+	dc.crate_stack(Vector3(hw - 0.8, 0, hd - 2.6), 0.2)
+
+func _furnish_grimholt_tavern(dc) -> void:
+	var hd: float = dc.d / 2
+	var hw: float = dc.w / 2
+	dc.counter(Vector3(0, 0, -1.5), 3.8)
+	for x in [-1.4, -0.2, 1.0]:
+		dc.bottle(Vector3(x, 1.0, -1.55), Color(0.35, 0.2, 0.1))
+	for sx in [-1.2, 0.0, 1.2]:
+		dc.kay("stool.gltf.glb", Vector3(sx, 0, -0.5), randf() * 0.4)
+	dc.kay("keg.gltf.glb", Vector3(-hw + 1.0, 0, -hd + 0.9), 0.4, 0.7)
+	dc.kay("keg.gltf.glb", Vector3(-hw + 2.3, 0, -hd + 0.8), 2.2, 0.7)
+	dc.solid(Vector3(-hw + 1.6, 0, -hd + 0.9), Vector3(2.6, 1.3, 1.4))
+	dc.shelf_north(2.4, 1.5, "jars")
+	dc.shelf_north(2.4, 2.3, "potions")
+	dc.window_north(-2.2, 2.6)
+	dc.sconce_north(0.0, 2.6)
+	dc.sconce_north(4.4)
+	dc.fireplace(Vector3(hw - 0.6, 0, -1.6), false, -1.0)
+	dc.kay("table_medium.gltf.glb", Vector3(3.6, 0, 3.0), 0.0)
+	dc.solid(Vector3(3.6, 0, 3.0), Vector3(1.9, 0.9, 1.9))
+	dc.kay("chair.gltf.glb", Vector3(2.2, 0, 3.0), -PI / 2)
+	dc.kay("chair.gltf.glb", Vector3(5.0, 0, 3.0), PI / 2)
+	dc.kay("table_small_decorated_A.gltf.glb", Vector3(-4.6, 0, 1.2), 0.2)
+	dc.solid(Vector3(-4.6, 0, 1.2), Vector3(1.0, 1.0, 1.0))
+	dc.kay("stool.gltf.glb", Vector3(-3.6, 0, 1.3), 0.1)
+	dc.kay("stool.gltf.glb", Vector3(-5.6, 0, 1.0), -0.2)
+	dc.sconce_side(false, -1.4)
+	dc.window_side(false, 3.6)
+	dc.barrels(Vector3(-hw + 1.6, 0, hd - 2.4))
+	dc.rug(Vector3(0, 0, 2.4), Vector2(3.6, 4.0), "fur")
+	dc.rug(Vector3(hw - 2.2, 0, -1.6), Vector2(1.8, 2.6), "fur", 0.1)
+
+func _furnish_house(dc, cold: bool) -> void:
+	var hd: float = dc.d / 2
+	var hw: float = dc.w / 2
+	dc.bed(Vector3(-hw + 1.2, 0, -hd + 1.4), Color(0.30, 0.38, 0.55) if cold else Color(0.55, 0.20, 0.18))
+	dc.chest(Vector3(-hw + 1.2, 0, -hd + 3.0))
+	dc.window_north(-0.6, 2.4, 1.2, 0.9)
+	dc.sconce_north(-2.4, 2.2)
+	dc.shelf_north(1.6, 1.6, "books")
+	dc.kay("shelf_small_candles.gltf.glb", Vector3(1.6, 2.4, -hd + 0.3))
+	dc.fireplace(Vector3(hw - 0.6, 0, -hd + 2.0), false, -1.0)
+	dc.kay("table_small.gltf.glb", Vector3(2.4, 0, 1.6), 0.1)
+	dc.solid(Vector3(2.4, 0, 1.6), Vector3(1.0, 0.9, 1.0))
+	dc.kay("chair.gltf.glb", Vector3(1.5, 0, 1.6), -PI / 2)
+	dc.kay("chair.gltf.glb", Vector3(3.3, 0, 1.7), PI / 2)
+	dc.bottle(Vector3(2.3, 1.0, 1.5), Color(0.5, 0.3, 0.12))
+	dc.jar(Vector3(2.55, 1.0, 1.75), Color(0.6, 0.5, 0.35))
+	dc.prop("barrel.gltf", Vector3(-hw + 0.7, 0, hd - 1.0))
+	dc.prop("sack.gltf", Vector3(-hw + 1.6, 0, hd - 0.9), 0.5)
+	dc.solid(Vector3(-hw + 0.7, 0, hd - 1.0), Vector3(0.9, 0.9, 0.9))
+	dc.sconce_side(false, 0.8)
+	dc.window_side(true, 1.6, 2.4, 1.1, 0.9)
+	dc.rug(Vector3(0.3, 0, 0.6), Vector2(2.8, 2.2), "fur" if cold else "rug_green")
 
 # KayKit Dungeon Pack (CC0) furniture for the Emberfell
 # tavern. Bar counter = table_long turned sideways (the free pack has no
