@@ -733,7 +733,8 @@ func _delta_row(now: Dictionary, then: Dictionary, title: String) -> HFlowContai
 	var lab := UIStyle.label(title.to_upper(), 13, UIStyle.GOLD)
 	lab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	flow.add_child(lab)
-	for r in [["atk", "ATK", ""], ["hp", "HP", ""], ["xp", "XP", "%"]]:
+	for r in [["atk", "ATK", ""], ["hp", "HP", ""], ["crit", "CRIT", "%"], ["crit_dmg", "CRIT DMG", "%"],
+			["xp", "XP", "%"]]:
 		var diff := float(then.get(r[0], 0.0)) - float(now.get(r[0], 0.0))
 		if roundf(absf(diff)) < 1.0:
 			continue
@@ -892,7 +893,7 @@ const TYPE_GLYPH := {"daggers": "D", "sword": "S", "greatsword": "G", "greataxe"
 
 func _build_arms_page() -> Control:
 	var v := _page()
-	v.add_child(_header("ARMS", "Your weapon bag. Best first."))
+	v.add_child(_header("ARMS", "Your weapon bag: what each would change if you took it up."))
 	_arms_list = VBoxContainer.new()
 	_arms_list.add_theme_constant_override("separation", 12)
 	_arms_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -912,70 +913,78 @@ func _refresh_arms() -> void:
 		return
 	var bag: Array = player.get("weapons")
 	var held: Dictionary = player.equipped_weapon()
-	if _selected_weapon == 0 or player.find_weapon(_selected_weapon).is_empty():
-		_selected_weapon = int(held.get("uid", 0))
+	var held_uid := int(held.get("uid", -1))
+	var acc := String(player.get("accessory"))
 	var info_row := HBoxContainer.new()
 	info_row.add_theme_constant_override("separation", 8)
 	_arms_list.add_child(info_row)
-	info_row.add_child(_chip("%d / %d" % [bag.size(), int(player.WEAPON_BAG)], UIStyle.MUTED))
-	var in_hand := _body("In hand: %s" % String(held.get("name", "—")), 15, UIStyle.MUTED)
-	in_hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	in_hand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	info_row.add_child(in_hand)
-	# Best first: rarity, then attack.
+	info_row.add_child(_chip("%d / %d in the bag" % [bag.size(), int(player.WEAPON_BAG)], UIStyle.MUTED))
+	# In hand first, then best: rarity, then attack.
 	var sorted := bag.duplicate()
 	sorted.sort_custom(func(a, b):
+		var ha := int(a["uid"]) == held_uid
+		var hb := int(b["uid"]) == held_uid
+		if ha != hb:
+			return ha
 		if int(a["rarity"]) != int(b["rarity"]):
 			return int(a["rarity"]) > int(b["rarity"])
 		return WeaponDB.weapon_atk(a) > WeaponDB.weapon_atk(b))
-	var parts := _split(_arms_list)
-	var flow: HFlowContainer = parts[0]
+	var now: Dictionary = player.stats_with(held, acc)
+	var grid := _card_grid(_arms_list)
 	for w in sorted:
-		var acc_now := String(player.get("accessory"))
-		var vs: float = player.attack_with(w, acc_now) - player.attack_with(held, acc_now)
-		flow.add_child(_weapon_cell(w, int(w["uid"]) == _selected_weapon,
-			int(w["uid"]) == int(held.get("uid", -1)), vs))
-	var sel: Dictionary = player.find_weapon(_selected_weapon)
-	if sel.is_empty():
-		(parts[1] as Control).visible = false
-		return
-	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 10)
-	(parts[1] as Control).add_child(dv)
-	var rinfo := WeaponDB.rarity_info(int(sel["rarity"]))
-	var is_held := int(sel["uid"]) == int(held.get("uid", -1))
-	_detail_head(dv, String(TYPE_GLYPH.get(String(sel["type"]), "?")), rinfo["color"], String(sel["name"]),
-		"%s %s%s" % [String(rinfo["name"]), String(WeaponDB.type_info(String(sel["type"]))["name"]),
-		"  ·  in hand" if is_held else ""], (rinfo["color"] as Color).lightened(0.3))
-	var lines := WeaponDB.describe(sel)
-	# The first line is "+N ATK · item level N" (the compare card and the
-	# tile's tag carry those) and the last is the weapon type's blurb.
-	# For a weapon not in hand its effects are listed against the held
-	# one's below instead, gained in green and given up in red.
-	for i in range(1, lines.size()):
-		if i < lines.size() - 1 and not is_held:
-			continue
-		dv.add_child(_body(String(lines[i]), 15, UIStyle.MUTED if i == lines.size() - 1 else UIStyle.TEXT))
+		grid.add_child(_weapon_card(player, w, held, now, acc))
+		(grid.get_child(grid.get_child_count() - 1) as Control).custom_minimum_size.x = 420
+
+## One weapon, in the Status card look: its rarity and type, its name in
+## the rarity's colour, what it does, and for anything not in hand what
+## equipping it would change, with Equip and Scrap on the card.
+func _weapon_card(player: Node, w: Dictionary, held: Dictionary, now: Dictionary, acc: String) -> PanelContainer:
+	var rinfo := WeaponDB.rarity_info(int(w["rarity"]))
+	var rcol: Color = rinfo["color"]
+	var is_held := int(w["uid"]) == int(held.get("uid", -1))
+	var lines := WeaponDB.describe(w)
+	var effects: Array[String] = []
+	for i in range(1, lines.size() - 1):
+		effects.append(String(lines[i]))
+	var sub := "Lv %d  ·  +%d ATK" % [int(w["ilvl"]), int(round(WeaponDB.weapon_atk(w)))]
+	# A weapon in hand lists its effects here; any other lists them below,
+	# against the one in hand (kept, gained in green, given up in red).
+	if is_held and not effects.is_empty():
+		sub += "\n" + "\n".join(effects)
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 8)
+	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if is_held:
-		var acc0 := String(player.get("accessory"))
-		var st: Dictionary = player.stats_with(held, acc0)
-		var g := _card_grid(dv)
-		_grid_add(g, _stat_card("Attack", "%d" % roundf(float(st["atk"])), UIStyle.AMBER, "in hand", null, 22), 150)
-		_grid_add(g, _stat_card("Crit chance", "%d%%" % roundf(float(st["crit"])), UIStyle.RED, "", null, 22), 150)
-	if not is_held:
-		var acc := String(player.get("accessory"))
-		_compare_cards(dv, player.stats_with(held, acc), player.stats_with(sel, acc))
-		_effect_changes(dv, held, sel)
+		side.add_child(_chip("In hand", UIStyle.GREEN))
+	else:
 		var eq := _big_button("Equip", UIStyle.GREEN)
-		eq.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		eq.pressed.connect(_on_equip_weapon.bind(int(sel["uid"])))
-		dv.add_child(eq)
-		var armed := _scrap_armed == int(sel["uid"])
-		var sc: Button = _big_button("Sure? +%d G" % WeaponDB.scrap_value(sel), UIStyle.RED) if armed \
-			else _ghost_button("Scrap  +%d G" % WeaponDB.scrap_value(sel))
-		sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sc.pressed.connect(_on_scrap_weapon.bind(int(sel["uid"])))
-		dv.add_child(sc)
+		eq.custom_minimum_size = Vector2(120, 44)
+		eq.pressed.connect(_on_equip_weapon.bind(int(w["uid"])))
+		side.add_child(eq)
+		var armed := _scrap_armed == int(w["uid"])
+		var sc: Button = _big_button("Sure? +%d G" % WeaponDB.scrap_value(w), UIStyle.RED) if armed \
+			else _ghost_button("Scrap +%d G" % WeaponDB.scrap_value(w))
+		sc.custom_minimum_size = Vector2(120, 40)
+		sc.add_theme_font_size_override("font_size", 14)
+		sc.pressed.connect(_on_scrap_weapon.bind(int(w["uid"])))
+		side.add_child(sc)
+	var label := "%s %s" % [String(rinfo["name"]), String(WeaponDB.type_info(String(w["type"]))["name"])]
+	var card := _stat_card(label, String(w["name"]), rcol, sub, side, 22, is_held)
+	(card.get_meta("value_label") as Label).add_theme_color_override("font_color", rcol.lightened(0.3))
+	var col: VBoxContainer = card.get_meta("col")
+	if is_held:
+		var g := HFlowContainer.new()
+		g.add_theme_constant_override("h_separation", 6)
+		g.add_child(_chip("Attack %d" % roundf(float(now["atk"])), UIStyle.AMBER))
+		g.add_child(_chip("Crit %d%%" % roundf(float(now["crit"])), UIStyle.RED.lightened(0.2)))
+		col.add_child(g)
+	else:
+		col.add_child(_delta_row(now, player.stats_with(w, acc), "If equipped"))
+		var fx := VBoxContainer.new()
+		fx.add_theme_constant_override("separation", 2)
+		_effect_changes(fx, held, w)
+		col.add_child(fx)
+	return card
 
 func _weapon_cell(w: Dictionary, selected: bool, held: bool, vs := 0.0) -> Control:
 	var col := WeaponDB.rarity_color(int(w["rarity"]))
@@ -1025,7 +1034,7 @@ func _effect_changes(parent: Control, held: Dictionary, sel: Dictionary) -> void
 	if gained.is_empty() and lost.is_empty() and kept.is_empty():
 		return
 	for line in kept:
-		parent.add_child(_body("=  " + line, 15, UIStyle.TEXT))
+		parent.add_child(_body("•  " + line, 15, UIStyle.MUTED))
 	for line in gained:
 		parent.add_child(_body("+  " + line, 15, UIStyle.GREEN.lightened(0.2)))
 	for line in lost:
