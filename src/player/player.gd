@@ -689,6 +689,8 @@ func _footsteps(delta: float) -> void:
 	if _step_dist >= stride:
 		_step_dist = 0.0
 		AudioMan.play("step", randf_range(0.85, 1.05), -20.0)
+		if sprinting and global_position.x < 400.0:
+			HitEffects.dust(get_parent(), global_position, 3)
 
 ## Toggle sprint on/off (run button or F key).
 func toggle_sprint() -> void:
@@ -1269,6 +1271,8 @@ func try_dodge() -> void:
 		_dodge_dir = Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
 	rig.rotation.y = atan2(_dodge_dir.x, _dodge_dir.z)
 	_play(ANIM_DODGE)
+	if global_position.x < 400.0 and is_on_floor():
+		HitEffects.dust(get_parent(), global_position, 10)
 	if String(equipped_weapon().get("power", "")) == "frostwake":
 		_frostwake()
 	if _threat_imminent():

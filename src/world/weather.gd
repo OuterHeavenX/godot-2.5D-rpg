@@ -13,6 +13,12 @@ const MIST_COUNT := 7
 var _snow: GPUParticles3D
 var _ash: GPUParticles3D
 var _fireflies: GPUParticles3D
+## Low sheets of mist drifting over the ground round the hero.
+var _ground_mist: Array[MeshInstance3D] = []
+var _ground_mist_mat: StandardMaterial3D
+var _mist_alpha := 0.0
+const GROUND_MIST_COUNT := 12
+const GROUND_MIST_RADIUS := 26.0
 ## Warm lights (lamps, torches, campfires) that flicker like flame.
 var _flames: Array = []
 var _flame_scan := 1.5
@@ -44,6 +50,7 @@ func _ready() -> void:
 	_build_ash()
 	_build_mist()
 	_build_fireflies()
+	_build_ground_mist()
 
 func _build_snow() -> void:
 	_snow = GPUParticles3D.new()
@@ -165,6 +172,79 @@ func _build_fireflies() -> void:
 	_fireflies.draw_pass_1 = dot
 	add_child(_fireflies)
 
+## A soft round blot, opaque at the heart and gone at the edge: mist
+## sheets drawn with it have no corners to give them away.
+static func _soft_blot() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.4, Color(1, 1, 1, 0.55))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 64
+	tex.height = 64
+	return tex
+
+func _build_ground_mist() -> void:
+	var tex := _soft_blot()
+	_ground_mist_mat = StandardMaterial3D.new()
+	_ground_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ground_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ground_mist_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ground_mist_mat.albedo_texture = tex
+	_ground_mist_mat.albedo_color = Color(0.55, 0.65, 0.8, 0.0)
+	# Soft where it meets the ground and props instead of a hard line.
+	_ground_mist_mat.proximity_fade_enabled = true
+	_ground_mist_mat.proximity_fade_distance = 0.6
+	_ground_mist_mat.disable_receive_shadows = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5150
+	for i in GROUND_MIST_COUNT:
+		var mi := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		var w := rng.randf_range(9.0, 15.0)
+		plane.size = Vector2(w, w * rng.randf_range(0.6, 0.9))
+		mi.mesh = plane
+		mi.material_override = _ground_mist_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.set_meta("drift", Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.3, 0.3)))
+		mi.set_meta("height", rng.randf_range(0.25, 0.9))
+		mi.rotation.y = rng.randf() * TAU
+		mi.visible = false
+		add_child(mi)
+		_ground_mist.append(mi)
+
+## Keep the sheets in a ring round the hero, drifting with the wind; one
+## that falls behind is moved to the far side, unseen in the fog.
+func _update_ground_mist(pp: Vector3, want: float, delta: float) -> void:
+	_mist_alpha = move_toward(_mist_alpha, want, delta * 0.15)
+	var on := _mist_alpha > 0.005
+	var c := _env.fog_light_color.lerp(Color(0.6, 0.68, 0.82), 0.55) if _env != null else Color(0.55, 0.65, 0.8)
+	c.a = _mist_alpha
+	_ground_mist_mat.albedo_color = c
+	for i in _ground_mist.size():
+		var mi := _ground_mist[i]
+		if mi.visible != on:
+			mi.visible = on
+			if on:
+				var ang := TAU * float(i) / _ground_mist.size()
+				var r := randf_range(4.0, GROUND_MIST_RADIUS)
+				mi.global_position = pp + Vector3(cos(ang) * r, 0.0, sin(ang) * r)
+		if not on:
+			continue
+		var drift: Vector2 = mi.get_meta("drift")
+		var p := mi.global_position + Vector3(drift.x, 0.0, drift.y) * delta
+		var off := Vector2(p.x - pp.x, p.z - pp.z)
+		if off.length() > GROUND_MIST_RADIUS:
+			off = -off.normalized() * GROUND_MIST_RADIUS * 0.9
+			p.x = pp.x + off.x
+			p.z = pp.z + off.y
+		p.y = pp.y - 0.1 + float(mi.get_meta("height")) + 0.08 * sin(_t * 0.3 + i)
+		mi.global_position = p
+
 ## Every warm light in the world, found by its colour: lamps, torches,
 ## braziers and campfires. Rescanned now and then for ones built late.
 func _scan_flames() -> void:
@@ -195,7 +275,8 @@ func _flicker(pp: Vector3) -> void:
 ## Low translucent sheets drifting over the black water near the shore.
 func _build_mist() -> void:
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.55, 0.65, 0.8, 0.16)
+	mat.albedo_color = Color(0.55, 0.65, 0.8, 0.3)
+	mat.albedo_texture = _soft_blot()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -247,6 +328,17 @@ func _process(delta: float) -> void:
 		_flame_scan = 8.0
 		_scan_flames()
 	_flicker(pp)
+	# Ground mist: thickest by the water and in the fen, thin in the open
+	# wilds, barely there in the village, none on the ash or indoors.
+	var mist_want := 0.0
+	if not indoors:
+		match region:
+			Regions.TOWN: mist_want = 0.06
+			Regions.SOUTH, Regions.NORTH, Regions.PORT: mist_want = 0.2
+			Regions.EAST: mist_want = 0.28
+			Regions.DEEP: mist_want = 0.1
+		mist_want = minf(0.32, mist_want + 0.1 * water_near_now(pp))
+	_update_ground_mist(pp, mist_want, delta)
 	# Mist drifts slowly.
 	for mi in _mist:
 		var home: Vector3 = mi.get_meta("home")
@@ -266,6 +358,11 @@ func _process(delta: float) -> void:
 		tint = tint.lerp(Color(0.34, 0.26, 0.22), ash * 0.75)
 		_env.fog_light_color = _env.fog_light_color.lerp(tint, minf(1.0, delta * 1.5))
 		_push_haze()
+
+func water_near_now(pp: Vector3) -> float:
+	var dx := maxf(0.0, maxf(IslandLake.WATER_X0 - pp.x, pp.x - IslandLake.WATER_X1))
+	var dz := maxf(0.0, maxf(IslandLake.WATER_Z0 - pp.z, pp.z - IslandLake.WATER_Z1))
+	return clampf(1.0 - Vector2(dx, dz).length() / 18.0, 0.0, 1.0)
 
 func snow_intensity() -> float:
 	return _snow.amount_ratio if _snow.emitting else 0.0

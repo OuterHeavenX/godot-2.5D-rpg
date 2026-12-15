@@ -78,7 +78,7 @@ func _build_water() -> void:
 	water.mesh = water_mesh
 	water.position = Vector3(
 		(WATER_X0 + WATER_X1) * 0.5, 0.05, (WATER_Z0 + WATER_Z1) * 0.5)
-	water.material_override = _mat(Color(0.03, 0.06, 0.11), 0.75, 0.18, 0.94)
+	water.material_override = LandMats.water(Color(0.03, 0.06, 0.11), Color(0.10, 0.12, 0.10), 0.94, 0.0)
 	add_child(water)
 
 func _build_island() -> void:

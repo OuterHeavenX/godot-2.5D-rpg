@@ -182,6 +182,16 @@ func _build_sky() -> void:
 	var env := we.environment
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("res://src/world/land/night_sky.gdshader")
+	# The moon hangs where the light comes from, but low over the ridges,
+	# where the camera can see it.
+	var sun := get_tree().current_scene.get_node_or_null("DirectionalLight3D") as DirectionalLight3D
+	if sun != null:
+		var toward := sun.global_transform.basis.z  # the light shines along -Z
+		var flat := Vector3(toward.x, 0.0, toward.z)
+		if flat.length() > 0.01:
+			var md := flat.normalized() * cos(deg_to_rad(9.0))
+			md.y = sin(deg_to_rad(9.0))
+			sky_mat.set_shader_parameter("moon_dir", md)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
