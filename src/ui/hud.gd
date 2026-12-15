@@ -442,7 +442,7 @@ func _update_boss_bar() -> void:
 	var pp: Vector3 = player.global_position
 	var best: Node = null
 	var best_dist := 30.0
-	for b in get_tree().get_nodes_in_group("boss"):
+	for b in get_tree().get_nodes_in_group("boss") + get_tree().get_nodes_in_group("miniboss"):
 		if b == null or bool(b.get("dead")):
 			continue
 		var bp: Vector3 = b.global_position

@@ -11,6 +11,7 @@ extends Node3D
 const PLAY := [
 	[Regions.TOWN, Rect2(-33, -33, 66, 66)],
 	[Regions.SOUTH, Rect2(-33, 27, 108, 51)],
+	[Regions.SOUTH, Rect2(-53, 68, 76, 75)], # the Barrowglen
 	[Regions.NORTH, Rect2(-33, -306, 66, 276)],
 	[Regions.WEST, Rect2(-306, -33, 276, 66)],
 	[Regions.EAST, Rect2(30, -33, 276, 66)],

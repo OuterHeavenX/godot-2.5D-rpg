@@ -146,6 +146,11 @@ func _build_portals() -> void:
 		["SALTMERE", "Three days west over the grey sea, with the wind behind you."])
 	_build_portal(Saltmere.BOARD, "Sail home to Emberfell?", ShipDock.ARRIVE, "",
 		["EMBERFELL", "Three days east, up the black water to the old jetty."])
+	# The Barrowglen waystone and its twin by the south gate, once lit.
+	_build_portal(Barrowglen.SHRINE_POS + Vector3(2.4, 0, 0), "Travel to Emberfell's south gate?",
+		Barrowglen.TOWN_LANDING, "flag:" + Barrowglen.SHRINE_FLAG)
+	_build_portal(Barrowglen.TOWN_STONE + Vector3(0, 0, 0.6), "Travel to the Barrowglen waystone?",
+		Barrowglen.SHRINE_LANDING, "flag:" + Barrowglen.SHRINE_FLAG)
 
 func _build_portal(at: Vector3, label: String, target: Vector3, needs: String,
 		voyage: Array = []) -> void:
@@ -172,12 +177,16 @@ func _update_portals() -> void:
 	if not _in_interior and _near_door.is_empty() and _player != null:
 		for area in _portals:
 			var needs := String(area.get_meta("needs", ""))
-			if needs != "" and not QuestMan.region_unlocked(needs):
+			if needs.begins_with("flag:"):
+				if not QuestMan.has_flag(needs.substr(5)):
+					continue  # A waystone not yet lit.
+			elif needs != "" and not QuestMan.region_unlocked(needs):
 				continue  # Still capped: the gate script explains why.
 			if not area.overlaps_body(_player):
 				continue
 			inside = true
 			found = {
+				"travel": needs.begins_with("flag:"),
 				"label": String(area.get_meta("label")),
 				"target": area.get_meta("target"),
 				"voyage": area.get_meta("voyage", []),
@@ -203,7 +212,12 @@ func _update_portals() -> void:
 	if _near_portal.is_empty() or String(_near_portal["label"]) != String(found["label"]):
 		_near_portal = found
 		_show_prompt(String(found["label"]))
-		_prompt_button.text = _button_text("SAIL" if not (found["voyage"] as Array).is_empty() else "CLIMB")
+		var verb := "CLIMB"
+		if not (found["voyage"] as Array).is_empty():
+			verb = "SAIL"
+		elif bool(found.get("travel", false)):
+			verb = "TRAVEL"
+		_prompt_button.text = _button_text(verb)
 
 ## Down the shaft, or back up it. The party comes along.
 func _use_portal() -> void:

@@ -9,6 +9,9 @@ const HALF := 30.0          # village is 60x60, walls sit on the edge
 const WILD_Z := 70.0        # wilderness extends south to z=+70
 const NORTH_Z := -270.0     # northern wilds extend north to z=-270
 const GATE_HALF := 2.0      # gate opening is 4m wide
+## The gap in the south wilderness wall that leads down into the Barrowglen.
+const GLEN_GATE_X0 := -16.0
+const GLEN_GATE_X1 := -10.0
 const SEG_LEN := 2.0        # KayKit wall_straight is 2m long
 const HEIGHT_SCALE := 2.0   # stretch walls to twice their height
 const WALL_H := 1.1 * HEIGHT_SCALE
@@ -74,7 +77,8 @@ func _build_walls(wall_mesh: Mesh) -> void:
 	_run(xforms, Vector3(-HALF, 0, -HALF), Vector3(-HALF, 0, -GATE_HALF), true)
 	_run(xforms, Vector3(-HALF, 0, GATE_HALF), Vector3(-HALF, 0, WILD_Z), true)
 	# South wilderness wall.
-	_run(xforms, Vector3(-HALF, 0, WILD_Z), Vector3(HALF, 0, WILD_Z), false)
+	_run(xforms, Vector3(-HALF, 0, WILD_Z), Vector3(GLEN_GATE_X0, 0, WILD_Z), false)
+	_run(xforms, Vector3(GLEN_GATE_X1, 0, WILD_Z), Vector3(HALF, 0, WILD_Z), false)
 	# Northern wilds perimeter: north wall (gate gap at x=-3..3 leads to
 	# the frozen arena), plus east/west extensions.
 	_run(xforms, Vector3(-HALF, 0, NORTH_Z), Vector3(-3, 0, NORTH_Z), false)
@@ -140,6 +144,8 @@ func _build_pillars() -> void:
 	for gx2 in [HALF, -HALF]:
 		for gz2 in [-GATE_HALF, GATE_HALF]:
 			gate_posts.append(Vector2(gx2, gz2))
+	gate_posts.append(Vector2(GLEN_GATE_X0, WILD_Z))
+	gate_posts.append(Vector2(GLEN_GATE_X1, WILD_Z))
 	for post in gate_posts:
 		var gp := MeshInstance3D.new()
 		gp.mesh = gate_mesh
@@ -194,7 +200,11 @@ func _build_collision() -> void:
 		for gz in [-GATE_HALF, GATE_HALF]:
 			_box(body, Vector3(gx, 3, gz), Vector3(1.6, 6, 1.6))
 	# South wilderness wall.
-	_box(body, Vector3(0, 3, WILD_Z), Vector3(HALF * 2 + 2, 6, 1.2))
+	# South wilderness wall, open at the Barrowglen gate.
+	_box(body, Vector3((-HALF - 1 + GLEN_GATE_X0) * 0.5, 3, WILD_Z), Vector3(GLEN_GATE_X0 + HALF + 1, 6, 1.2))
+	_box(body, Vector3((GLEN_GATE_X1 + HALF + 1) * 0.5, 3, WILD_Z), Vector3(HALF + 1 - GLEN_GATE_X1, 6, 1.2))
+	_box(body, Vector3(GLEN_GATE_X0, 3, WILD_Z), Vector3(1.6, 6, 1.6))
+	_box(body, Vector3(GLEN_GATE_X1, 3, WILD_Z), Vector3(1.6, 6, 1.6))
 	# Northern wilds perimeter (gate gap at x=-3..3 for the arena road).
 	_box(body, Vector3((-HALF - 3) * 0.5, 3, NORTH_Z), Vector3(HALF - 3, 6, 1.2))
 	_box(body, Vector3((HALF + 3) * 0.5, 3, NORTH_Z), Vector3(HALF - 3, 6, 1.2))

@@ -26,6 +26,9 @@ const WEST := "west"
 const EAST := "east"
 const DEEP := "deep"
 const PORT := "port"
+## Not a region of its own (Regions.at() calls it SOUTH): the Barrowglen,
+## the valley below the southern wilds, so its foes only wake near it.
+const GLEN := "glen"
 
 ## Act Two's land is built this far west of the first: well past the fog
 ## and the backdrop's mountains, so neither land can see the other.
@@ -86,7 +89,8 @@ const SEALED_LINES := {
 ## hero can see it.
 const BOUNDS := {
 	TOWN: Rect2(-32, -32, 64, 64),
-	SOUTH: Rect2(-32, 28, 104, 50),
+	SOUTH: Rect2(-52, 28, 124, 114),
+	GLEN: Rect2(-52, 70, 74, 72),
 	NORTH: Rect2(-32, -302, 64, 274),
 	WEST: Rect2(-302, -32, 274, 64),
 	EAST: Rect2(28, -32, 274, 64),

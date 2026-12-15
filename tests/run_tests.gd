@@ -1078,6 +1078,7 @@ func _run() -> void:
 	# ---- Combat, foes and loot -------------------------------------
 	await _combat_and_loot_tests(player)
 	await _bow_tests(player)
+	await _glen_tests(player)
 
 	# Empty the world before quitting: monsters still ticking while the
 	# engine tears its scripts down print noise, not information.
@@ -1448,3 +1449,107 @@ func _combat_and_loot_tests(player: Node) -> void:
 		"the weapon in hand is saved")
 	var sc: Variant = player.call("scrap_weapon", int(axe["uid"]))
 	_check(int(sc) == 0, "the weapon in hand can't be scrapped")
+
+func _glen_tests(player: CharacterBody3D) -> void:
+	print("== barrowglen")
+	var glen := get_first_node_in_group("barrowglen")
+	_check(glen != null, "the Barrowglen is built")
+	if glen == null:
+		return
+	var BG: Script = load("res://src/world/barrowglen.gd")
+	_check(Regions.at_pos(BG.SHRINE_POS) == Regions.SOUTH, "the glen counts as the southern wilds")
+	_check(Regions.near(Regions.SOUTH, Vector3(0, 0, 130)), "the south region reaches the barrow")
+	# Through the gate and down the valley.
+	player.global_position = Vector3(-13, 0.1, 66)
+	get_first_node_in_group("region_runtime").call("sync_now")
+	await _frames(3)
+	_check(glen.is_visible_in_tree(), "the glen wakes when the hero nears it")
+	var spawner := get_first_node_in_group("glen_spawner")
+	_check(spawner != null and bool(spawner.get("awake")), "the glen's foes wake at its gate")
+	for mgr in get_nodes_in_group("foe_spawner"):
+		mgr.call("sleep")
+	var space := (player as Node3D).get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(Vector3(-13, 1.2, 66), Vector3(-13, 1.2, 76))
+	q.collision_mask = 1
+	q.exclude = [player.get_rid()]
+	_check(space.intersect_ray(q).is_empty(), "the gate in the south wall is open")
+	q = PhysicsRayQueryParameters3D.create(Vector3(4, 1.2, 66), Vector3(4, 1.2, 76))
+	q.collision_mask = 1
+	q.exclude = [player.get_rid()]
+	_check(not space.intersect_ray(q).is_empty(), "the rest of the south wall still stands")
+	# The waystone: lit by walking up to it, it mends the hero.
+	_qm.call("reset")
+	player.set("hp", 5.0)
+	player.global_position = BG.SHRINE_POS + Vector3(0, 0.1, -1.6)
+	await _frames(4)
+	_check(_qm.call("has_flag", "shrine:glen"), "walking up to the waystone lights it")
+	_check(float(player.get("hp")) >= float(player.get("max_hp")) - 0.5, "the waystone mends the hero")
+	_check((player.call("_home_spot") as Vector3).distance_to(BG.SHRINE_LANDING) < 0.5,
+		"a lit waystone is where a fall in the glen wakes you")
+	player.global_position = Vector3(0, 0.1, 10)
+	_check((player.call("_home_spot") as Vector3).distance_to(BG.SHRINE_LANDING) > 5.0,
+		"falls elsewhere still wake you in Emberfell")
+	# Chests: a plain one opens on approach and stays open in the save.
+	var chest: Node3D = glen.get_node("Chest_glen_east")
+	var gold0 := int(player.get("gold"))
+	player.global_position = chest.global_position + Vector3(-1.2, 0.1, 0)
+	await _frames(4)
+	_check(bool(chest.get("opened")), "a chest opens when the hero walks up")
+	_check(int(player.get("gold")) > gold0, "an opened chest pays out")
+	_check(_qm.call("has_flag", "chest:glen_east"), "an opened chest is remembered")
+	var save: Dictionary = _qm.call("get_save_data")
+	_check("chest:glen_east" in (save.get("flags", []) as Array), "chest flags go into the save")
+	# A sealed chest stays shut until its flag is set.
+	var barrow: Node3D = glen.get_node("Chest_glen_barrow")
+	player.global_position = barrow.global_position + Vector3(0, 0.1, -1.3)
+	await _frames(4)
+	_check(not bool(barrow.get("opened")), "the barrow chest stays sealed while Ossric walks")
+	_qm.call("set_flag", "mini:ossric")
+	await _frames(4)
+	_check(bool(barrow.get("opened")), "the barrow chest opens once Ossric falls")
+	# Pots break to any blow; the cracked wall only to heavy ones.
+	var pot: Node3D = null
+	for b in get_nodes_in_group("breakables"):
+		if String(b.get("kind")) == "pot" and not bool(b.get("is_broken")):
+			pot = b
+			break
+	_check(pot != null, "pots are scattered through the glen")
+	if pot != null:
+		var pot_gold := int(player.get("gold"))
+		pot.call("hit", 1.0, false)
+		_check(bool(pot.get("is_broken")), "a pot breaks at a touch")
+		_check(int(player.get("gold")) > pot_gold, "a broken pot spills coin")
+	var wall: Node3D = glen.get_node("CrackedWall")
+	wall.call("hit", 50.0, false)
+	wall.call("hit", 50.0, false)
+	_check(not bool(wall.get("is_broken")), "light blows do not crack the wall")
+	for i in 3:
+		wall.call("hit", 50.0, true)
+	_check(bool(wall.get("is_broken")) and _qm.call("has_flag", "wall:glen_nook"),
+		"heavy blows bring the cracked wall down for good")
+	# The hero's own swing reaches a pot in front of them.
+	if pot != null:
+		await _frames(1)
+	var pot2: Node3D = load("res://src/world/breakable.gd").new()
+	pot2.set("kind", "pot")
+	pot2.position = Vector3(-20, 0, 90)
+	glen.add_child(pot2)
+	player.global_position = Vector3(-20, 0.1, 88.6)
+	(player.get("rig") as Node3D).rotation.y = 0.0
+	await _frames(2)
+	player.set("stamina", 3.0)
+	player.set("_combo_step", 0)
+	player.call("try_attack")
+	await _seconds(0.7)
+	_check(not is_instance_valid(pot2) or bool(pot2.get("is_broken")), "a sword swing smashes a pot")
+	# Ossric is a mini-boss: the boss bar's group, not a region key boss.
+	var warden: Node = load("res://src/enemy/gravewarden.tscn").instantiate()
+	_check(warden.get("boss_name") != null and warden.get("boss_id") == null,
+		"Ossric has a boss's name but guards no region")
+	warden.free()
+	# Fast travel between the waystones.
+	_qm.call("set_flag", "shrine:glen")
+	_qm.call("reset")
+	_check(not _qm.call("has_flag", "shrine:glen"), "a new game forgets the lit waystone")
+	player.global_position = Vector3(0, 0.1, 10)
+	await _frames(2)

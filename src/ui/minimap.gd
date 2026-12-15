@@ -107,9 +107,35 @@ func _draw_south(c: Vector3, s: float) -> void:
 	_rect(ShipDock.JETTY_X0, ShipDock.JETTY_Z - ShipDock.JETTY_W * 0.5,
 		ShipDock.JETTY_X1, ShipDock.JETTY_Z + ShipDock.JETTY_W * 0.5,
 		Color(0.45, 0.32, 0.2), c, s)
+	_draw_glen(c, s)
 	if get_node("/root/QuestMan").region_unlocked(Regions.PORT):
 		_rect(ShipDock.SHIP_POS.x - 8.0, ShipDock.SHIP_POS.z - 2.2,
 			ShipDock.SHIP_POS.x + 8.0, ShipDock.SHIP_POS.z + 2.2, Color(0.55, 0.42, 0.28), c, s)
+
+## The Barrowglen: its rim, the waystone, the camp, the barrow and any
+## chest still shut.
+func _draw_glen(c: Vector3, s: float) -> void:
+	if not Regions.near(Regions.GLEN, c, WORLD_RADIUS + 6.0):
+		return
+	var rim := Color(0.55, 0.52, 0.48, 0.9)
+	var g := Barrowglen
+	_line(g.X0, g.Z0, g.X0, g.Z1, rim, c, s)
+	_line(g.X1, g.Z0, g.X1, g.Z1, rim, c, s)
+	_line(g.X0, g.Z1, g.X1, g.Z1, rim, c, s)
+	_line(g.X0, g.Z0, -30.0, g.Z0, rim, c, s)
+	_rect(g.X0, g.JUT_Z, g.JUT_X, g.Z1, Color(0.25, 0.24, 0.22, 0.9), c, s)
+	draw_circle(_to_map(g.CAMP_POS.x, g.CAMP_POS.z, c, s), 7.0 * s, Color(0.36, 0.26, 0.2, 0.8))
+	draw_circle(_to_map(g.RUIN_POS.x, g.RUIN_POS.z, c, s), 9.0 * s, Color(0.3, 0.32, 0.36, 0.8))
+	var qm := get_node("/root/QuestMan")
+	var lit := bool(qm.call("has_flag", g.SHRINE_FLAG))
+	_dot(g.SHRINE_POS, 4.0, Color(0.55, 0.85, 1.0) if lit else Color(0.5, 0.55, 0.6), c, s)
+	for ch in g.CHESTS:
+		if bool(qm.call("has_flag", "chest:" + String(ch[0]))):
+			continue
+		# The nook's chest stays a secret until its wall is down.
+		if String(ch[0]) == "glen_nook" and not bool(qm.call("has_flag", "wall:glen_nook")):
+			continue
+		_dot(ch[1], 2.6, Color(1.0, 0.8, 0.3), c, s)
 
 ## The northern wilds: Grimholt and the frozen arena.
 func _draw_north(c: Vector3, s: float) -> void:
@@ -222,7 +248,8 @@ func _draw_town(c: Vector3, s: float) -> void:
 	_line(-half, gate, -half, StoneWalls.WILD_Z, wall, c, s)
 	_line(half, StoneWalls.NORTH_Z, half, -gate, wall, c, s)
 	_line(half, gate, half, StoneWalls.WILD_Z, wall, c, s)
-	_line(-half, StoneWalls.WILD_Z, half, StoneWalls.WILD_Z, wall, c, s)
+	_line(-half, StoneWalls.WILD_Z, StoneWalls.GLEN_GATE_X0, StoneWalls.WILD_Z, wall, c, s)
+	_line(StoneWalls.GLEN_GATE_X1, StoneWalls.WILD_Z, half, StoneWalls.WILD_Z, wall, c, s)
 	_line(-half, StoneWalls.NORTH_Z, -3.0, StoneWalls.NORTH_Z, wall, c, s)
 	_line(3.0, StoneWalls.NORTH_Z, half, StoneWalls.NORTH_Z, wall, c, s)
 	for gz: float in [half, -half]:

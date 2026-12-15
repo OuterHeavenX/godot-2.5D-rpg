@@ -8,10 +8,14 @@ signal quest_accepted(quest_id: String)
 signal quest_turned_in(quest_id: String)
 ## A spoke of the world just opened (its guardian boss fell).
 signal region_opened(region: String)
+signal flags_changed
 
 var _states := {} # quest_id -> {"state": int, "kills_at_accept": int}
 var _talked_to := {} # npc_name -> true
 var _bosses_slain := {} # boss_id -> true (e.g. "vorgath", "morvain")
+## One-off things done in the world: chests opened, shrines lit, a
+## mini-boss put down. Saved with the quests.
+var _flags := {}
 var _reach_timer := 0.0
 var _player: Node = null
 var _skel_mgr: Node = null
@@ -30,6 +34,8 @@ func reset() -> void:
 		_states[qid] = {"state": QuestDB.State.LOCKED, "kills_at_accept": 0}
 	_talked_to.clear()
 	_bosses_slain.clear()
+	_flags.clear()
+	flags_changed.emit()
 	quests_changed.emit()
 
 ## Re-find the player, skeleton manager, HUD and boss. Called once at
@@ -79,6 +85,16 @@ func mark_boss_slain(boss_id: String) -> void:
 	_check_completion()
 
 # ---------------------------------------------------------------- regions
+
+## Mark a one-off world event (see _flags).
+func set_flag(id: String) -> void:
+	if _flags.has(id):
+		return
+	_flags[id] = true
+	flags_changed.emit()
+
+func has_flag(id: String) -> bool:
+	return bool(_flags.get(id, false))
 
 ## True once this boss has been put down (this run or a loaded save).
 func is_boss_slain(boss_id: String) -> bool:
@@ -426,7 +442,7 @@ func get_save_data() -> Dictionary:
 			"kills_at_accept": int(_states[qid]["kills_at_accept"]),
 		}
 	return {"states": states, "talked_to": _talked_to.keys(),
-		"bosses_slain": _bosses_slain}
+		"bosses_slain": _bosses_slain, "flags": _flags.keys()}
 
 func load_save_data(d: Dictionary) -> void:
 	_states.clear()
@@ -443,6 +459,10 @@ func load_save_data(d: Dictionary) -> void:
 	for n in d.get("talked_to", []):
 		_talked_to[String(n)] = true
 	_bosses_slain.clear()
+	_flags.clear()
+	for f in d.get("flags", []):
+		_flags[String(f)] = true
+	flags_changed.emit()
 	# Migrate old saves: "boss_slain" meant Vorgath.
 	if bool(d.get("boss_slain", false)):
 		_bosses_slain["vorgath"] = true

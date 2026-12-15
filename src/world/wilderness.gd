@@ -67,6 +67,9 @@ func _random_pos() -> Vector3:
 			continue
 		if ISLAND_LAKE.is_on_bridge_path(p.x, p.z):
 			continue
+		# A clear lane down to the Barrowglen gate in the south wall.
+		if p.z > 56.0 and p.x > -20.0 and p.x < -6.0:
+			continue
 		return p
 	return Vector3(_rng.randf_range(-20, -10), 0, _rng.randf_range(36, 44))
 

@@ -168,7 +168,22 @@ func _physics_process(delta: float) -> void:
 			_finish(n.global_position + Vector3(0, 1.0, 0), false)
 			return
 		pierce -= 1
+	# Pots along the flight line break as it passes (they sit below it).
+	for b in get_tree().get_nodes_in_group("breakables"):
+		var bn := b as Node3D
+		if bn == null or String(bn.get("kind")) != "pot" or bool(bn.get("is_broken")):
+			continue
+		var tb := bn.global_position - from
+		var along_b := tb.x * dir.x + tb.z * dir.z
+		if along_b < 0.0 or along_b > limit:
+			continue
+		if Vector2(tb.x - dir.x * along_b, tb.z - dir.z * along_b).length() < 0.6:
+			bn.call("hit", 1.0, false)
 	if not wall.is_empty():
+		var wcol: Object = wall.get("collider")
+		var owner_b: Node = (wcol as Node).get_parent() if wcol is Node else null
+		if owner_b != null and owner_b.is_in_group("breakables"):
+			owner_b.call("hit", 1.0, String(swing.get("kind", "")) == "pierce")
 		global_position = wall["position"]
 		_finish(global_position, true)
 		return

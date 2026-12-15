@@ -999,10 +999,29 @@ func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> vo
 		crit_any = crit_any or bool(res["crit"])
 		finisher_any = finisher_any or bool(res["finisher"])
 		hit_any = true
+	_smash_breakables(facing, reach, min_dot, heavy)
 	if not hit_any:
 		return
 	_counter_timer = 0.0
 	_hit_feel(heavy, bool(swing["finisher"]), extra, crit_any, finisher_any)
+
+## Pots and cracked walls in reach of a swing. Walls measure reach to
+## their face, so a wide one can be struck anywhere along it.
+func _smash_breakables(facing: Vector3, reach: float, min_dot: float, heavy: bool) -> void:
+	for b in get_tree().get_nodes_in_group("breakables"):
+		var n := b as Node3D
+		if n == null or bool(n.get("is_broken")) or not n.is_visible_in_tree():
+			continue
+		var local := n.global_transform.affine_inverse() * global_position
+		var half: Vector3 = n.get("size") * 0.5
+		var nearest := n.global_transform * Vector3(clampf(local.x, -half.x, half.x), 0.0, clampf(local.z, -half.z, half.z))
+		var to := nearest - global_position
+		to.y = 0.0
+		if to.length() > reach + 0.4:
+			continue
+		if to.length() > 0.5 and to.normalized().dot(facing) < minf(min_dot, 0.3):
+			continue
+		n.call("hit", total_attack(), heavy)
 
 ## One blow landing on one foe: damage, crits, finishers, modifiers and
 ## lifesteal. Shared by every swing and every arrow.
@@ -1471,7 +1490,12 @@ func _recover_from_void() -> void:
 
 ## Over the sea the hero comes back on Saltmere's quay, not in Emberfell.
 func _home_spot() -> Vector3:
-	return Regions.LAND2_LANDING if Regions.in_land2(global_position) else RESPAWN_POS
+	if Regions.in_land2(global_position):
+		return Regions.LAND2_LANDING
+	# A lit waystone is where a fall in the Barrowglen wakes you.
+	if Barrowglen.contains(global_position) and QuestMan.has_flag(Barrowglen.SHRINE_FLAG):
+		return Barrowglen.SHRINE_LANDING
+	return RESPAWN_POS
 
 func _respawn() -> void:
 	var spot := _home_spot()
