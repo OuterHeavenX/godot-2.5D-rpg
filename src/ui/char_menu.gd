@@ -892,7 +892,7 @@ func _refresh_equip_page() -> void:
 
 # ---------------------------------------------------------------- arms
 
-const TYPE_GLYPH := {"daggers": "D", "sword": "S", "greatsword": "G", "greataxe": "A"}
+const TYPE_GLYPH := {"daggers": "D", "sword": "S", "greatsword": "G", "greataxe": "A", "bow": "B"}
 
 func _build_arms_page() -> Control:
 	var v := _page()

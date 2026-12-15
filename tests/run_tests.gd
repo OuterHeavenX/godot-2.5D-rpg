@@ -1077,6 +1077,7 @@ func _run() -> void:
 
 	# ---- Combat, foes and loot -------------------------------------
 	await _combat_and_loot_tests(player)
+	await _bow_tests(player)
 
 	# Empty the world before quitting: monsters still ticking while the
 	# engine tears its scripts down print noise, not information.
@@ -1171,6 +1172,100 @@ func _has_ship(n: Node) -> bool:
 		if c.get_script() != null and str(c.get_script().resource_path).ends_with("ship_model.gd"):
 			return true
 	return false
+
+## The bow: arrows that land, a fan of three on the third shot, a heavy
+## that pierces a line, and walls that stop an arrow dead.
+## Take every foe but `keep` away from a test spot, so a stray swing
+## does not interrupt what is being measured.
+func _clear_foes_near(at: Vector3, keep: Array) -> void:
+	for sk in get_nodes_in_group("skeletons"):
+		if not sk in keep and (sk as Node3D).global_position.distance_to(at) < 30.0:
+			sk.queue_free()
+	await _frames(2)
+
+func _bow_tests(player: CharacterBody3D) -> void:
+	print("== bow")
+	_check(WeaponDB.is_ranged("bow") and not WeaponDB.is_ranged("sword"), "the bow is a ranged weapon")
+	_check("bow" in WeaponDB.TYPE_ORDER, "bows drop and sell like any weapon")
+	var held := int(player.get("equipped_uid"))
+	var bow := WeaponDB.make("bow", 10, WeaponDB.COMMON)
+	player.call("add_weapon", bow)
+	player.call("equip_weapon_uid", int(bow["uid"]))
+	_check(String(player.call("weapon_type")) == "bow", "the hero takes up the bow")
+	for mgr in get_nodes_in_group("foe_spawner"):
+		mgr.call("sleep")
+	await _frames(2)
+	var spot := Vector3(-12, 0.1, 50)
+	player.global_position = spot
+	(player.get("rig") as Node3D).rotation.y = 0.0 # facing +z
+	var husk_scene: PackedScene = load("res://src/enemy/drowned_husk.tscn")
+	var dummies: Array = []
+	for dz in [7.0, 10.0]:
+		var d: Node3D = husk_scene.instantiate()
+		d.position = spot + Vector3(0, 0, dz)
+		current_scene.add_child(d)
+		d.set("lurk_in_place", true)
+		dummies.append(d)
+	await _frames(2)
+	for d in dummies:
+		d.set_physics_process(false) # stand still and take it
+	await _frames(3)
+	await _clear_foes_near(spot, dummies)
+	var near: Node3D = dummies[0]
+	var far: Node3D = dummies[1]
+	var hp_near: float = near.get("hp")
+	var hp_far: float = far.get("hp")
+	player.set("stamina", 3.0)
+	player.set("_combo_step", 0)
+	player.call("try_attack")
+	await _seconds(0.7)
+	_check(float(near.get("hp")) < hp_near, "an arrow strikes the foe in front")
+	_check(is_equal_approx(float(far.get("hp")), hp_far), "a plain arrow stops in the first foe")
+	# Third shot of the combo: a fan.
+	player.set("_combo_step", 2)
+	player.set("stamina", 3.0)
+	player.set("_attack_timer", 0.0)
+	var fired_before := Arrow.fired
+	player.call("try_attack")
+	await _seconds(0.6)
+	_check(Arrow.fired - fired_before == 3, "the third shot looses three arrows")
+	await _seconds(0.8)
+	# Heavy: one charged arrow through a fresh pair.
+	for d in dummies:
+		d.queue_free()
+	dummies.clear()
+	for dz in [7.0, 10.0]:
+		var d2: Node3D = husk_scene.instantiate()
+		d2.position = spot + Vector3(0, 0, dz)
+		current_scene.add_child(d2)
+		d2.set("lurk_in_place", true)
+		dummies.append(d2)
+	await _frames(2)
+	for d2 in dummies:
+		d2.set_physics_process(false)
+	await _frames(1)
+	near = dummies[0]
+	far = dummies[1]
+	hp_near = near.get("hp")
+	hp_far = far.get("hp")
+	player.global_position = spot
+	(player.get("rig") as Node3D).rotation.y = 0.0
+	player.set("stamina", 3.0)
+	player.set("_attack_timer", 0.0)
+	await _clear_foes_near(spot, dummies)
+	player.call("try_heavy")
+	await _seconds(1.2)
+	_check(float(near.get("hp")) < hp_near and float(far.get("hp")) < hp_far, "a charged arrow pierces the whole line")
+	for d in dummies:
+		d.queue_free()
+	# A wall stops an arrow: shoot into the village wall from the south side.
+	var arrow: Node3D = Arrow.create(player, Vector3(10, 1.2, 33.5), Vector3(0, 0, -1), {"range": 20.0, "kind": "light"})
+	current_scene.add_child(arrow)
+	await _seconds(0.5)
+	_check(is_instance_valid(arrow) and (arrow as Node3D).global_position.z > 26.0,
+		"a wall stops an arrow in its tracks")
+	player.call("equip_weapon_uid", held)
+	await _frames(2)
 
 func _combat_and_loot_tests(player: Node) -> void:
 	# The orbit camera: "up" runs away from the lens, wherever it is.

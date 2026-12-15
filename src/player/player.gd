@@ -925,6 +925,8 @@ func _begin_blow(swing: Dictionary) -> void:
 	if dead:
 		return
 	_play_scaled(String(swing["anim"]), float(swing["time"]))
+	if WeaponDB.is_ranged(weapon_type()):
+		return # the bow plays its own sound as the arrow leaves
 	AudioMan.play("swing", 0.85 if String(swing["kind"]) == "heavy" else randf_range(0.95, 1.1))
 	var arc := float(swing["arc"])
 	_spawn_slash(arc, float(swing["range"]) * 0.75, String(swing["kind"]) == "heavy" or bool(swing["finisher"]))
@@ -969,12 +971,13 @@ func _face_now(dir: Vector3) -> void:
 func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> void:
 	if dead:
 		return
+	if WeaponDB.is_ranged(weapon_type()):
+		_shoot(swing, scale_dmg, hit_index)
+		return
 	var facing := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
 	var reach := float(swing["range"])
 	var half_arc := deg_to_rad(float(swing["arc"]) * 0.5)
 	var min_dot := cos(half_arc) if half_arc < PI else -2.0
-	var w := equipped_weapon()
-	var t := WeaponDB.type_info(weapon_type())
 	var heavy := String(swing["kind"]) == "heavy"
 	var extra := hit_index >= 98 # twin slash / echo: lighter follow-ups
 	var hit_any := false
@@ -992,40 +995,56 @@ func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> vo
 			continue
 		if to.length() > 0.3 and to.normalized().dot(facing) < min_dot:
 			continue
-		var dmg := total_attack() * attack_multiplier() * float(swing["mult"]) * scale_dmg
-		var crit_chance := BASE_CRIT + float(t["crit"]) + WeaponDB.mod_value(w, "crit") / 100.0
-		var crit := _counter_timer > 0.0 or randf() < crit_chance
-		if crit:
-			dmg *= CRIT_MULT + WeaponDB.mod_value(w, "crit_dmg") / 100.0
-			crit_any = true
-		var broken_mult := 1.0
-		var core: Variant = node.get("core")
-		var target_broken := core != null and bool(core.call("is_broken"))
-		if target_broken and String(w.get("power", "")) == "executioner":
-			broken_mult *= 2.0
-		if target_broken and heavy and not extra and hit_index == 0:
-			broken_mult *= 2.0 # FINISHER
-			finisher_any = true
-			HitEffects.callout(get_tree().current_scene, (node as Node3D).global_position + Vector3(0, 3.0, 0),
-				"FINISHER", Color(1.0, 0.4, 0.2), 88)
-		var info := {
-			# A multi-hit swing (the whirl) shares its poise damage out
-			# across its hits instead of dealing it in full each time.
-			"poise": 0.0 if extra else float(swing["poise"]) / float(maxi(1, int(swing["hits"]))) \
-				* (1.0 + WeaponDB.mod_value(w, "poise") / 100.0) * (1.5 if _counter_timer > 0.0 else 1.0),
-			"knockback": 0.0 if extra else float(swing["knockback"]),
-			"crit": crit, "broken_mult": broken_mult,
-			"burn": WeaponDB.mod_value(w, "burn"), "frost": WeaponDB.mod_value(w, "frost"),
-		}
-		node.take_damage(dmg, global_position, info)
-		var ls := WeaponDB.mod_value(w, "lifesteal")
-		if ls > 0.0 and hp < max_hp:
-			hp = minf(max_hp, hp + dmg * ls / 100.0)
-			hp_changed.emit(hp, max_hp)
+		var res := _strike(node as Node3D, swing, scale_dmg, hit_index)
+		crit_any = crit_any or bool(res["crit"])
+		finisher_any = finisher_any or bool(res["finisher"])
 		hit_any = true
 	if not hit_any:
 		return
 	_counter_timer = 0.0
+	_hit_feel(heavy, bool(swing["finisher"]), extra, crit_any, finisher_any)
+
+## One blow landing on one foe: damage, crits, finishers, modifiers and
+## lifesteal. Shared by every swing and every arrow.
+func _strike(node: Node3D, swing: Dictionary, scale_dmg: float, hit_index: int) -> Dictionary:
+	var w := equipped_weapon()
+	var t := WeaponDB.type_info(weapon_type())
+	var heavy := String(swing["kind"]) == "heavy"
+	var extra := hit_index >= 98
+	var dmg := total_attack() * attack_multiplier() * float(swing["mult"]) * scale_dmg
+	var crit_chance := BASE_CRIT + float(t["crit"]) + WeaponDB.mod_value(w, "crit") / 100.0
+	var crit := _counter_timer > 0.0 or randf() < crit_chance
+	if crit:
+		dmg *= CRIT_MULT + WeaponDB.mod_value(w, "crit_dmg") / 100.0
+	var broken_mult := 1.0
+	var finisher := false
+	var core: Variant = node.get("core")
+	var target_broken := core != null and bool(core.call("is_broken"))
+	if target_broken and String(w.get("power", "")) == "executioner":
+		broken_mult *= 2.0
+	if target_broken and heavy and not extra and hit_index == 0:
+		broken_mult *= 2.0 # FINISHER
+		finisher = true
+		HitEffects.callout(get_tree().current_scene, node.global_position + Vector3(0, 3.0, 0),
+			"FINISHER", Color(1.0, 0.4, 0.2), 88)
+	var info := {
+		# A multi-hit swing (the whirl) shares its poise damage out
+		# across its hits instead of dealing it in full each time.
+		"poise": 0.0 if extra else float(swing["poise"]) / float(maxi(1, int(swing["hits"]))) \
+			* (1.0 + WeaponDB.mod_value(w, "poise") / 100.0) * (1.5 if _counter_timer > 0.0 else 1.0),
+		"knockback": 0.0 if extra else float(swing["knockback"]),
+		"crit": crit, "broken_mult": broken_mult,
+		"burn": WeaponDB.mod_value(w, "burn"), "frost": WeaponDB.mod_value(w, "frost"),
+	}
+	node.call("take_damage", dmg, global_position, info)
+	var ls := WeaponDB.mod_value(w, "lifesteal")
+	if ls > 0.0 and hp < max_hp:
+		hp = minf(max_hp, hp + dmg * ls / 100.0)
+		hp_changed.emit(hp, max_hp)
+	return {"crit": crit, "finisher": finisher}
+
+## Hit-stop and shake for a blow that connected.
+func _hit_feel(heavy: bool, finisher_swing: bool, extra: bool, crit_any: bool, finisher_any: bool) -> void:
 	AudioMan.play("hit", 0.85 if heavy else 1.0)
 	if finisher_any:
 		_time_effect(0.15, 0.22)
@@ -1033,13 +1052,55 @@ func _deal_attack_hit(swing: Dictionary, scale_dmg := 1.0, hit_index := 0) -> vo
 	elif heavy:
 		_time_effect(0.04, 0.1)
 		HitEffects.shake(get_tree(), 0.35)
-	elif bool(swing["finisher"]) and not extra:
+	elif finisher_swing and not extra:
 		_time_effect(0.05, 0.08)
 		HitEffects.shake(get_tree(), 0.16)
 	elif not extra:
 		_time_effect(0.06, 0.05)
 		if crit_any:
 			HitEffects.shake(get_tree(), 0.1)
+
+## Loose arrows along the hero's (already aimed) facing. The third shot of
+## the combo is a fan of three; the heavy is one charged arrow that goes
+## through everything in its line.
+func _shoot(swing: Dictionary, scale_dmg: float, hit_index: int) -> void:
+	var facing := Vector3(sin(rig.rotation.y), 0, cos(rig.rotation.y))
+	var origin := global_position + Vector3(0, 1.25, 0) + facing * 0.6
+	var heavy := String(swing["kind"]) == "heavy"
+	var w := equipped_weapon()
+	var tint := WeaponDB.rarity_color(int(w.get("rarity", 0)))
+	if WeaponDB.mod_value(w, "burn") > 0.0:
+		tint = Color(1.0, 0.55, 0.2)
+	elif WeaponDB.mod_value(w, "frost") > 0.0:
+		tint = Color(0.55, 0.85, 1.0)
+	var angles: Array = [0.0]
+	if heavy:
+		angles = [0.0]
+	elif bool(swing["finisher"]) and hit_index < 98:
+		angles = [-0.2, 0.0, 0.2]
+	for ang in angles:
+		var dir := facing.rotated(Vector3.UP, float(ang))
+		var arrow := Arrow.create(self, origin, dir, swing, scale_dmg, hit_index,
+			6 if heavy else 0, tint, heavy)
+		get_parent().add_child(arrow)
+	AudioMan.play("swing", 1.7 if not heavy else 1.2, -2.0 if not heavy else 1.0)
+	if heavy:
+		HitEffects.burst(get_parent(), origin, tint)
+
+## An arrow of ours found a foe (called by the arrow).
+func _arrow_struck(node: Node3D, swing: Dictionary, scale_dmg: float, hit_index: int) -> void:
+	if not is_instance_valid(node) or bool(node.get("dead")):
+		return
+	var res := _strike(node, swing, scale_dmg, hit_index)
+	_counter_timer = 0.0
+	var heavy := String(swing["kind"]) == "heavy"
+	# Lighter feel than a sword: the hero is not the one taking the jolt.
+	AudioMan.play("hit", 1.1 if not heavy else 0.9, -3.0)
+	if bool(res["finisher"]):
+		_time_effect(0.15, 0.2)
+		HitEffects.shake(get_tree(), 0.5)
+	elif heavy or bool(res["crit"]):
+		_time_effect(0.08, 0.05)
 
 ## Time effects (hit-stop, slow motion): the slowest active one wins and
 ## each ends on the real clock, whatever the game speed.

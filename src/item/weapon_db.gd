@@ -49,8 +49,19 @@ const TYPES := {
 			"lunge": 2.5, "arc": 360.0, "range": 3.3, "poise": 2.5, "kind": "whirl", "hits": 3},
 		"model": "res://src/player/weapons/axe_2handed.gltf",
 	},
+	"bow": {
+		"name": "Longbow", "desc": "Strike from range, auto-aimed at the nearest foe ahead. Every third shot looses three arrows. Heavy: hop back and fire a charged arrow that pierces a whole line.",
+		"atk_mult": 0.82, "crit": 0.10, "poise": 0.55, "range": 20.0, "arc": 0.0, "ranged": true,
+		# [damage mult, shot time, animation, lunge (negative: step back)]
+		"combo": [[0.85, 0.30, "1H_Ranged_Shoot", 0.0],
+			[0.85, 0.30, "1H_Ranged_Shoot", 0.0],
+			[0.7, 0.40, "1H_Ranged_Shoot", 0.0]],
+		"heavy": {"mult": 2.6, "time": 0.5, "windup": 0.36, "anim": "1H_Ranged_Shoot",
+			"lunge": -6.0, "arc": 0.0, "range": 26.0, "poise": 3.5, "kind": "pierce"},
+		"model": "",
+	},
 }
-const TYPE_ORDER := ["daggers", "sword", "greatsword", "greataxe"]
+const TYPE_ORDER := ["daggers", "sword", "greatsword", "greataxe", "bow"]
 
 const COMMON := 0
 const UNCOMMON := 1
@@ -97,12 +108,17 @@ const LEGEND_NAMES := {
 	"sword": ["Dawnbringer", "Oathkeeper"],
 	"greatsword": ["Kingsfall", "The Long Night"],
 	"greataxe": ["Gravemaker", "Widow's Reach"],
+	"bow": ["Skylark", "The Long Silence"],
 }
 
 static var _uid_counter := 0
 
 static func type_info(t: String) -> Dictionary:
 	return TYPES.get(t, TYPES["daggers"])
+
+## True for weapons that shoot instead of swing.
+static func is_ranged(t: String) -> bool:
+	return bool(type_info(t).get("ranged", false))
 
 static func rarity_info(r: int) -> Dictionary:
 	return RARITIES[clampi(r, 0, RARITIES.size() - 1)]

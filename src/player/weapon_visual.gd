@@ -13,6 +13,8 @@ const HAND_NODE := "EquippedWeapon"
 static var _cache := {}
 
 static func build_model(type_id: String) -> Node3D:
+	if type_id == "bow":
+		return build_bow()
 	var path := String(MODELS.get(type_id, ""))
 	if path == "":
 		return null
@@ -53,6 +55,70 @@ static func equip_on(rig: Node3D, weapon: Dictionary) -> void:
 			_glow(knife, col, rarity)
 		if offhand != null:
 			_glow(offhand, col, rarity)
+
+## A recurve longbow, built from parts: two curved limbs, a wrapped grip
+## and the string. It lies along the hand slot's Y axis, like a blade.
+static func build_bow() -> Node3D:
+	var root := Node3D.new()
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.62, 0.42, 0.24)
+	wood.roughness = 0.7
+	var wrap := StandardMaterial3D.new()
+	wrap.albedo_color = Color(0.20, 0.14, 0.11)
+	var string_mat := StandardMaterial3D.new()
+	string_mat.albedo_color = Color(0.92, 0.9, 0.82)
+	const HALF := 0.62
+	const BULGE := 0.16
+	var pts: Array = []
+	var n := 12
+	for i in n + 1:
+		var t := -1.0 + 2.0 * float(i) / float(n)
+		var y := t * HALF
+		# Belly forward of the grip, tips curling back (a recurve).
+		var z := BULGE * (1.0 - t * t) - 0.05 * absf(t * t * t)
+		pts.append(Vector3(0, y, z))
+	for i in n:
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[i + 1]
+		var seg := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		var thick := 0.045 - 0.016 * absf(float(i) / float(n - 1) * 2.0 - 1.0)
+		cm.top_radius = thick
+		cm.bottom_radius = thick
+		cm.height = a.distance_to(b) + 0.01
+		cm.radial_segments = 6
+		cm.rings = 1
+		seg.mesh = cm
+		seg.material_override = wood
+		seg.position = (a + b) * 0.5
+		var d := (b - a).normalized()
+		seg.basis = Basis(Vector3(1, 0, 0), atan2(d.z, d.y))
+		root.add_child(seg)
+	var grip := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = 0.038
+	gm.bottom_radius = 0.038
+	gm.height = 0.16
+	gm.radial_segments = 8
+	grip.mesh = gm
+	grip.material_override = wrap
+	grip.position = pts[n / 2]
+	root.add_child(grip)
+	var tip_a: Vector3 = pts[0]
+	var tip_b: Vector3 = pts[n]
+	var str_mi := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.01
+	sm.bottom_radius = 0.01
+	sm.height = tip_a.distance_to(tip_b)
+	sm.radial_segments = 4
+	sm.rings = 1
+	str_mi.mesh = sm
+	str_mi.material_override = string_mat
+	str_mi.position = (tip_a + tip_b) * 0.5
+	root.add_child(str_mi)
+	root.scale = Vector3.ONE * 1.25
+	return root
 
 ## Rare and better weapons shimmer in their colour.
 static func _glow(n: Node, col: Color, rarity: int) -> void:
