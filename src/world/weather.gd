@@ -12,6 +12,10 @@ const MIST_COUNT := 7
 
 var _snow: GPUParticles3D
 var _ash: GPUParticles3D
+var _fireflies: GPUParticles3D
+## Warm lights (lamps, torches, campfires) that flicker like flame.
+var _flames: Array = []
+var _flame_scan := 1.5
 var _env: Environment
 var _mist: Array[MeshInstance3D] = []
 var _t := 0.0
@@ -39,6 +43,7 @@ func _ready() -> void:
 	_build_snow()
 	_build_ash()
 	_build_mist()
+	_build_fireflies()
 
 func _build_snow() -> void:
 	_snow = GPUParticles3D.new()
@@ -99,6 +104,94 @@ func _build_ash() -> void:
 	_ash.draw_pass_1 = flake
 	add_child(_ash)
 
+## Fireflies over the green country at night: soft points that drift,
+## swell and fade, bright enough to bloom.
+func _build_fireflies() -> void:
+	_fireflies = GPUParticles3D.new()
+	_fireflies.amount = 110
+	_fireflies.lifetime = 6.0
+	_fireflies.preprocess = 4.0
+	_fireflies.emitting = false
+	_fireflies.visibility_aabb = AABB(Vector3(-30, -6, -30), Vector3(60, 14, 60))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(16, 1.3, 16)
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 180.0
+	pm.initial_velocity_min = 0.1
+	pm.initial_velocity_max = 0.4
+	pm.gravity = Vector3.ZERO
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 1.4
+	pm.turbulence_noise_scale = 2.5
+	pm.turbulence_noise_speed_random = 0.4
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	fade.add_point(0.25, Color(1, 1, 1, 1))
+	fade.add_point(0.5, Color(1, 1, 1, 0.35))
+	fade.add_point(0.75, Color(1, 1, 1, 1))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	pm.color_ramp = ramp
+	_fireflies.process_material = pm
+	var dot := QuadMesh.new()
+	dot.size = Vector2(0.26, 0.26)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	# A soft round glow, bright at the heart and fading to nothing.
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.18, Color(1, 1, 1, 0.9))
+	g.add_point(0.45, Color(1, 1, 1, 0.25))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 32
+	tex.height = 32
+	mat.albedo_texture = tex
+	# Over 1.0 on purpose: past the glow threshold, so each one blooms.
+	mat.albedo_color = Color(2.4, 2.6, 0.9)
+	dot.material = mat
+	_fireflies.draw_pass_1 = dot
+	add_child(_fireflies)
+
+## Every warm light in the world, found by its colour: lamps, torches,
+## braziers and campfires. Rescanned now and then for ones built late.
+func _scan_flames() -> void:
+	_flames.clear()
+	for n in get_tree().current_scene.find_children("*", "OmniLight3D", true, false):
+		var l := n as OmniLight3D
+		var c := l.light_color
+		if c.r > 0.85 and c.g > 0.35 and c.g < 0.85 and c.b < 0.55:
+			if not l.has_meta("flame_base"):
+				l.set_meta("flame_base", l.light_energy)
+				l.set_meta("flame_seed", randf() * 100.0)
+			_flames.append(weakref(l))
+
+## Firelight breathes: two slow waves and a quick one, a little each.
+func _flicker(pp: Vector3) -> void:
+	for ref in _flames:
+		var l := (ref as WeakRef).get_ref() as OmniLight3D
+		if l == null or not l.is_visible_in_tree():
+			continue
+		var lp := l.global_position
+		if absf(lp.x - pp.x) > 40.0 or absf(lp.z - pp.z) > 40.0:
+			continue
+		var k: float = l.get_meta("flame_seed")
+		var t := _t + k
+		var f := 1.0 + 0.10 * sin(t * 7.3) + 0.06 * sin(t * 13.1 + 1.7) + 0.05 * sin(t * 2.1)
+		l.light_energy = float(l.get_meta("flame_base")) * f
+
 ## Low translucent sheets drifting over the black water near the shore.
 func _build_mist() -> void:
 	var mat := StandardMaterial3D.new()
@@ -144,6 +237,16 @@ func _process(delta: float) -> void:
 	_ash.amount_ratio = maxf(0.05, ash)
 	_ash.emitting = ash > 0.04
 	_ash.global_position = Vector3(pp.x, pp.y + 9.0, pp.z)
+	# Fireflies over the village, the southern wilds and the fen.
+	var region := Regions.at(pp.x, pp.z)
+	var green := not indoors and region in [Regions.TOWN, Regions.SOUTH, Regions.EAST, Regions.PORT]
+	_fireflies.emitting = green
+	_fireflies.global_position = Vector3(pp.x, pp.y + 1.4, pp.z)
+	_flame_scan -= delta
+	if _flame_scan <= 0.0:
+		_flame_scan = 8.0
+		_scan_flames()
+	_flicker(pp)
 	# Mist drifts slowly.
 	for mi in _mist:
 		var home: Vector3 = mi.get_meta("home")

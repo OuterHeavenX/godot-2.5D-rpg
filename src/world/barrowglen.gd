@@ -534,17 +534,7 @@ func _build_camp() -> void:
 		lg.rotation = Vector3(PI * 0.5, TAU * i / 3.0, 0)
 		lg.position = Vector3(0, 0.12, 0)
 		root.add_child(lg)
-	var fire := MeshInstance3D.new()
-	var fm := SphereMesh.new()
-	fm.radius = 0.35
-	fm.height = 0.8
-	fire.mesh = fm
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.55, 0.18)
-	fire.material_override = fmat
-	fire.position = Vector3(0, 0.4, 0)
-	root.add_child(fire)
+	FlameFX.make(root, Vector3(0, 0.15, 0), 1.0)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.6, 0.3)
 	light.light_energy = 2.0

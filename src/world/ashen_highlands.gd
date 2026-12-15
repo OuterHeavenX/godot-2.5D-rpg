@@ -397,20 +397,7 @@ func _build_fire(at: Vector3, size: float, color: Color, energy: float) -> void:
 	logs.material_override = _char_mat
 	logs.position = at + Vector3(0, 0.2, 0)
 	add_child(logs)
-	for i in 3:
-		var flame := MeshInstance3D.new()
-		var fm := CylinderMesh.new()
-		fm.top_radius = 0.0
-		fm.bottom_radius = size * (0.22 - i * 0.05)
-		fm.height = size * (0.5 + i * 0.16)
-		fm.radial_segments = 6
-		flame.mesh = fm
-		flame.material_override = _ember_mat
-		var ang := TAU * float(i) / 3.0
-		flame.position = at + Vector3(cos(ang) * size * 0.16, 0.35 + size * 0.25,
-			sin(ang) * size * 0.16)
-		flame.name = "Flame%d" % i
-		add_child(flame)
+	FlameFX.make(self, at + Vector3(0, 0.35, 0), size * 0.75)
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = energy

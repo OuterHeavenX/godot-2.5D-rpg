@@ -1193,6 +1193,11 @@ func _bow_tests(player: CharacterBody3D) -> void:
 	player.call("add_weapon", bow)
 	player.call("equip_weapon_uid", int(bow["uid"]))
 	_check(String(player.call("weapon_type")) == "bow", "the hero takes up the bow")
+	# Hold the region runtime still: left running it wakes the southern
+	# wilds again, and a foe that walks up and lands a blow leaves the
+	# hero reeling, unable to draw.
+	var runtime := get_first_node_in_group("region_runtime")
+	runtime.set_process(false)
 	for mgr in get_nodes_in_group("foe_spawner"):
 		mgr.call("sleep")
 	await _frames(2)
@@ -1254,6 +1259,14 @@ func _bow_tests(player: CharacterBody3D) -> void:
 	player.set("stamina", 3.0)
 	player.set("_attack_timer", 0.0)
 	await _clear_foes_near(spot, dummies)
+	# A stray blow from a foe the region woke up again would leave the
+	# hero reeling, and a reeling hero cannot draw.
+	player.global_position = spot
+	player.velocity = Vector3.ZERO
+	player.set("_hit_timer", 0.0)
+	player.set("_dodge_timer", 0.0)
+	player.call("_cancel_swing")
+	player.set("_swing", {})
 	player.call("try_heavy")
 	await _seconds(1.2)
 	_check(float(near.get("hp")) < hp_near and float(far.get("hp")) < hp_far, "a charged arrow pierces the whole line")
@@ -1452,6 +1465,7 @@ func _combat_and_loot_tests(player: Node) -> void:
 
 func _glen_tests(player: CharacterBody3D) -> void:
 	print("== barrowglen")
+	get_first_node_in_group("region_runtime").set_process(true)
 	var glen := get_first_node_in_group("barrowglen")
 	_check(glen != null, "the Barrowglen is built")
 	if glen == null:
